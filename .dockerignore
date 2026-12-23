@@ -1,0 +1,19 @@
+# fora da imagem: tudo que não é necessário para `npm ci` + `npm run build` + servidor
+node_modules
+dist
+dist-single
+.git
+.gitignore
+.vscode
+.vs
+.claude
+.data
+data
+docs
+legacy
+tests
+*.log
+*.md
+Dockerfile
+.dockerignore
+.DS_Store

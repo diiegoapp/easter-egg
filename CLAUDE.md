@@ -6,21 +6,33 @@ Jogo cooperativo 3D para 2 jogadores (Papai e Mamãe) criado para um chá revela
 Cada jogador usa um controle USB ou metade do teclado; ao completar 5 fases, as letras M-E-N-I-N
 são reveladas uma a uma e o bloco final exibe O ou A (MENINO / MENINA).
 
-O segredo do bebê é digitado por um convidado antes de começar, fica **só na memória da aba**
-e nunca aparece em nenhuma tela ou log. O jogo roda inteiramente no navegador (Chrome ou Edge
-com WebGL), sem servidor. O build offline (`npm run build:single`) gera um único HTML que
-funciona sem internet — esse arquivo precisa estar pronto para a **festa em 12/12**.
+**Como o segredo chega ao jogo (build web):** quem sabe o sexo abre `/segredo` no celular, escolhe
+MENINO ou MENINA, confirma e recebe um **código de 6 caracteres**. Só o código é enviado a quem vai
+jogar. Na tela inicial do jogo, digita-se o código; o jogo chama `POST /api/entrar`, recebe o resultado
+ofuscado (`r`), guarda **só na memória da aba** (`let SECRET`) e nunca o mostra antes da revelação final.
+O código não é de uso único (pode ser digitado de novo se a página recarregar).
+
+**Plano B offline:** `npm run build:single` gera `dist-single/index.html` (arquivo único, sem servidor
+e sem internet). Nele (`import.meta.env.MODE === 'single'`) vale a tela antiga: o sexo é digitado duas vezes
+por um convidado, e fica só na memória da aba.
+
+A festa é no **domingo, 27/12/2026**. Produção: https://easteregg.datrym.com (Coolify + Cloudflare).
 
 ## Comandos
 
 ```bash
 npm install          # instalar dependências (só na primeira vez)
-npm run dev          # servidor de desenvolvimento em http://localhost:5173
-npm test             # rodar a suíte de testes (tests/simulate.mjs)
+npm run dev          # servidor de desenvolvimento em http://localhost:5173 (/api vai para localhost:3000)
+npm start            # servidor de produção: serve dist/ e a API (precisa de `npm run build` antes)
+npm test             # suíte completa: tests/simulate.mjs (jogo) + tests/server.mjs (servidor)
 npm run build        # gera dist/ (para hospedar)
-npm run build:single # gera dist-single/index.html — arquivo único, 100% offline (usar na festa)
+npm run build:single # gera dist-single/index.html — arquivo único, 100% offline (plano B)
 npm run preview      # serve o build para conferir
 ```
+
+Para rodar a API local: `DATA_DIR=.data npm start` (o padrão `/data` é o do contêiner). `.data/` está no
+`.gitignore`. Variáveis do servidor: `PORT` (padrão 3000), `DATA_DIR` (padrão `/data`),
+`PROXY_HOPS` (padrão 1: quantos proxies confiáveis à frente, para o IP vindo de `X-Forwarded-For`).
 
 ## Regras fixas — não negociáveis
 
@@ -31,12 +43,21 @@ cores foram calibradas para essa versão. Versões novas mudam o gerenciamento d
 para isso.
 
 ### O segredo nunca pode vazar
-- Proibido gravar o valor de `SECRET` em `localStorage`, `sessionStorage`, cookie ou qualquer
-  outra forma de persistência.
-- Proibido chamar `console.log`, `console.warn` ou qualquer log com o valor de `SECRET` ou
-  com qualquer string derivada dele.
-- O dado circula apenas na variável `let SECRET` em memória, é apagado dos campos de input
-  imediatamente após a leitura e nunca é serializado.
+Desde 23/12/2026 existe um servidor, e o sexo **pode ser persistido somente no arquivo de dados do
+servidor** (`DATA_DIR/segredos.json`). Todo o resto continua proibido:
+
+- No navegador: proibido gravar o valor de `SECRET` em `localStorage`, `sessionStorage`, cookie ou qualquer
+  outra forma de persistência. O dado circula apenas na variável `let SECRET` em memória, o campo de
+  entrada é apagado logo após a leitura e nunca é serializado.
+- Proibido chamar `console.log`, `console.warn` ou qualquer log com o valor de `SECRET`, com o código
+  secreto ou com qualquer string derivada deles. No servidor: nunca logar corpo de requisição nem o
+  sexo (atenção: a mensagem de erro do `JSON.parse` cita trecho do conteúdo, não a registre).
+- O sexo só sai do servidor dentro de `r` em `POST /api/entrar`, ofuscado (`shared/codec.js`). A
+  ofuscação só evita ler a olho na aba Network; **não é criptografia**. A proteção real é o código
+  aleatório (sem relação com o sexo) e o limite de tentativas por IP.
+- Nenhum endpoint pode listar códigos ou o conteúdo dos dados.
+- **Em produção, nunca leia o conteúdo de `/data`**: lá há um código real. Verifique tudo pela API.
+- Depois de validado o código, o jogo não pode depender de rede.
 
 ### Contrato `window.__game`
 O objeto `window.__game` exposto em modo DEV é usado pelos testes automatizados em
@@ -69,10 +90,28 @@ Qualquer refatoração que quebre esse contrato deve atualizar `tests/simulate.m
 Antes de considerar uma alteração concluída:
 
 ```bash
-npm test             # deve terminar sem erros
+npm test             # deve terminar sem erros (jogo + servidor)
 npm run build        # deve gerar dist/ sem erros
+npm run build:single # deve gerar dist-single/index.html sem erros
 ```
 
 ### Mensagens de commit em português
 Escreva as mensagens de commit em português, no imperativo, descrevendo o que a mudança faz.
 Exemplos: `adiciona suporte a gamepad`, `corrige colisão na fase 2`, `refatora módulo de áudio`.
+
+## Servidor e deploy
+
+- `server/app.js` (Node puro, sem dependências) serve `dist/` e a API; `server/index.js` é a entrada.
+  `shared/codec.js` é usado pelo servidor (codifica `r`) e pelo jogo (decodifica): mexa nos dois lados juntos.
+- `public/segredo.html` é a página do celular de quem sabe o segredo (autocontida, rota `/segredo`).
+- `Dockerfile` multi-stage (`node:22-alpine`), usuário não-root, `/data` com dono `node`, `HEALTHCHECK` em
+  `/api/health`. No Coolify: build pack Dockerfile, porta 3000, **armazenamento persistente montado em `/data`**
+  (sem ele os códigos somem a cada redeploy), domínio https://easteregg.datrym.com, DNS `A` "somente DNS"
+  (nuvem cinza) na Cloudflare. O servidor do Coolify roda outras aplicações: nunca mexer nelas, em DNS alheio
+  nem em configurações globais da zona (inclusive o modo SSL).
+- Credenciais do Coolify e da Cloudflare ficam em variáveis de ambiente; nunca imprimir, gravar ou commitar valores.
+
+## Atalho de emergência (jogo real)
+
+Segurar **Shift esquerdo + N por 2 segundos** pula a fase atual, sem aviso na tela. Não vale no bloco final nem
+na revelação, e no ensaio a tecla N já pula na hora. Só repete depois de soltar as teclas.

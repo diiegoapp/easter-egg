@@ -1,17 +1,40 @@
 # Easter Egg
 
 Jogo cooperativo 3D para 2 jogadores (2 controles USB ou teclado). Cinco fases de desafio, cada uma libera
-uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). O segredo é digitado por um convidado
-numa tela mascarada e só aparece no final.
+uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é no **domingo, 27/12/2026**.
+
+## Como o segredo funciona
+
+1. Quem sabe o sexo abre **`/segredo`** no celular (https://easteregg.datrym.com/segredo), toca em MENINO ou
+   MENINA, confirma e recebe um **código de 6 caracteres**.
+2. Essa pessoa manda **só o código** a quem vai jogar.
+3. No jogo, na tela inicial, digita-se o código (aceita minúsculas, espaços e hífen). O resultado só aparece na
+   revelação final. O código não é de uso único: se a página recarregar, é só digitar de novo.
+
+O sexo fica guardado **somente no arquivo de dados do servidor** (`DATA_DIR/segredos.json`); no navegador ele
+vive só na memória da aba. Depois de validado o código, o jogo não usa mais a rede.
+
+**Plano B (offline):** `npm run build:single` gera `dist-single/index.html`, um arquivo único que funciona sem
+internet e sem servidor. Nele a tela inicial é a antiga: um convidado digita o sexo duas vezes (campos mascarados).
 
 ## Rodar (VS Code)
 
-Pré-requisito: [Node.js LTS](https://nodejs.org) (18 ou mais novo).
+Pré-requisito: [Node.js LTS](https://nodejs.org) (20 ou mais novo).
 
 ```bash
 npm install        # só na primeira vez
 npm run dev        # abre http://localhost:5173 (recarrega ao salvar)
 ```
+
+Para o código secreto funcionar no `npm run dev`, suba também a API num segundo terminal (o Vite encaminha
+`/api` para `localhost:3000`; mude com `API_URL`):
+
+```bash
+DATA_DIR=.data npm start             # bash / Git Bash
+$env:DATA_DIR=".data"; npm start     # PowerShell
+```
+
+A página do celular fica em http://localhost:5173/segredo. Ou use o botão "Fazer um ensaio" (não precisa de servidor).
 
 No VS Code: `Ctrl+Shift+B` roda o servidor (tarefa "dev"), e `F5` abre o Chrome/Edge com depuração
 (com o servidor rodando). Abra no **Chrome ou Edge**: a Gamepad API só enxerga o controle depois de
@@ -21,27 +44,60 @@ apertar um botão com a aba em foco.
 
 | Comando | O que faz |
 |---|---|
-| `npm run dev` | Servidor de desenvolvimento |
-| `npm run build` | Gera `dist/` (para hospedar) |
-| `npm run build:single` | Gera `dist-single/index.html`: **um único arquivo, 100% offline** (use este na festa) |
+| `npm run dev` | Servidor de desenvolvimento (Vite) |
+| `npm start` | Servidor de produção: serve `dist/` e a API (rode `npm run build` antes) |
+| `npm test` | Testes do jogo (`tests/simulate.mjs`) e do servidor (`tests/server.mjs`) |
+| `npm run build` | Gera `dist/` (é o que vai na imagem Docker) |
+| `npm run build:single` | Gera `dist-single/index.html`: **um único arquivo, 100% offline** (plano B) |
 | `npm run preview` | Serve o build para conferir |
 
 ## Estrutura
 
 ```
 index.html        marcação da interface (segredo, HUD, lobby, banner)
-src/main.js       o jogo inteiro (por enquanto num arquivo; ver "Próximos passos")
+src/main.js       o jogo inteiro (por enquanto num arquivo)
 src/style.css     estilos da interface
+server/           servidor Node puro: API do código secreto + arquivos de dist/
+shared/codec.js   ofuscação do campo `r` (servidor codifica, jogo decodifica)
+public/segredo.html  página do celular de quem sabe o segredo (rota /segredo)
 public/models/    modelos 3D (glTF/GLB) que forem entrando
 public/audio/     músicas e sons
-vite.config.js    build normal e build de arquivo único
+tests/            simulate.mjs (jogo completo) e server.mjs (API)
+Dockerfile        imagem de produção (node:22-alpine, usuário não-root)
+vite.config.js    build normal, build de arquivo único e proxy de /api
 .vscode/          tarefas, depuração e extensões recomendadas
 ```
 
+## Servidor
+
+Variáveis: `PORT` (padrão 3000), `DATA_DIR` (padrão `/data`), `PROXY_HOPS` (padrão 1).
+
+| Rota | O que faz |
+|---|---|
+| `POST /api/segredo {sexo}` | Cria um código de 6 caracteres (`menino` ou `menina`) |
+| `POST /api/entrar {codigo}` | Devolve `{ok, r}` com o resultado ofuscado; 404 se o código não existe |
+| `GET /api/health` | `{ok:true}` (usado pelo `HEALTHCHECK`) |
+| `GET /segredo` | Página `segredo.html` |
+
+Proteções: código aleatório de 31 símbolos (sem 0, O, 1, I, L) sem relação com o sexo; limite de 8 códigos errados
+por IP a cada 10 min (429) e de 10 códigos criados por IP por hora; corpo máximo de 1 KB; sem path traversal; nenhum
+endpoint lista códigos; o servidor nunca loga corpo de requisição nem o sexo; gravação atômica do arquivo de dados.
+O IP vem do último valor de `X-Forwarded-For` (o que o proxy anexou).
+
+## Deploy (Coolify + Cloudflare)
+
+- Aplicação no Coolify a partir deste repositório, build pack **Dockerfile**, porta **3000**.
+- **Armazenamento persistente em `/data`** (volume do Coolify). Sem ele os códigos se perdem a cada redeploy.
+- Domínio `https://easteregg.datrym.com` (registro `A` "somente DNS" na Cloudflare, apontando para o servidor do Coolify).
+- O `HEALTHCHECK` do Dockerfile consulta `/api/health`.
+- **Em produção nunca abra o conteúdo de `/data`:** há um código real lá. Verifique tudo pela API.
+
 ## Depuração
 
-- **Modo ensaio:** na tela do segredo, botão "Fazer um ensaio" (resultado sorteado). Nele, a tecla **N**
+- **Modo ensaio:** na tela do segredo, botão "Fazer um ensaio" (resultado sorteado, sem servidor). Nele, a tecla **N**
   pula a fase atual.
+- **Atalho de emergência (jogo real):** segurar **Shift esquerdo + N por 2 segundos** pula a fase atual, sem aviso na
+  tela. Não vale no bloco final nem na revelação. Para repetir, solte as teclas e segure de novo.
 - No `npm run dev`, o console do navegador tem `window.__game` (jogadores, blocos, fase atual, etc.).
   Exemplos: `__game.players[0].x = 0`, `__game.skip()`.
 - Constantes de física e dificuldade ficam no topo de `src/main.js`: `GRAV`, `JUMP`, `SPEED`, `LEASH`,
@@ -64,10 +120,10 @@ vite.config.js    build normal e build de arquivo único
   Efeitos como bloom: `three/examples/jsm/postprocessing/` (já vêm no pacote).
 - A build de arquivo único embute o motor 3D e a fonte, então funciona sem internet.
 
-## Próximos passos (plano até 12/12)
+## Próximos passos (plano até 27/12)
 
 1. Dividir `main.js` em módulos (input, áudio, mundo, personagens, fases, interface, partículas).
 2. Trocar os bonequinhos por modelos glTF com animação; melhorar cenário e iluminação (bloom, vinheta).
 3. Polimento fase a fase (efeitos de impacto, câmera, dificuldade).
 4. Final cinematográfico, música e sons.
-5. Testes com os controles reais e o notebook da festa; congelar em 1º/12.
+5. Testes com os controles reais e o notebook da festa; congelar o código antes de 27/12.
