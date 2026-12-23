@@ -38,15 +38,24 @@
   <div id="secret" role="dialog" aria-labelledby="stitle">
     <div class="card">
       <h1 id="stitle">Modo segredo</h1>
-      <p>Passe o notebook para quem vai guardar o segredo. <strong>Papai e mamãe, não olhem!</strong></p>
-      <label for="s1">Qual é o sexo do bebê? Digite <em>menino</em> ou <em>menina</em></label>
-      <input id="s1" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off">
-      <label for="s2">Digite de novo para confirmar</label>
-      <input id="s2" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off">
+      <!-- build web: código secreto (o resultado vem do servidor) -->
+      <div id="byCode">
+        <p>Digite o código secreto que você recebeu. O resultado só aparece no final do jogo.</p>
+        <label for="code">Código secreto</label>
+        <input id="code" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="K7M-2PX">
+      </div>
+      <!-- build:single (offline): digitação manual do sexo -->
+      <div id="manual">
+        <p>Passe o notebook para quem vai guardar o segredo. <strong>Papai e mamãe, não olhem!</strong></p>
+        <label for="s1">Qual é o sexo do bebê? Digite <em>menino</em> ou <em>menina</em></label>
+        <input id="s1" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off">
+        <label for="s2">Digite de novo para confirmar</label>
+        <input id="s2" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off">
+      </div>
       <div id="err" role="alert"></div>
-      <button id="go" class="go" type="button">Guardar segredo e começar</button>
+      <button id="go" class="go" type="button">Entrar</button>
       <button id="rehearsal" class="ghost" type="button">Fazer um ensaio (resultado sorteado, não vale)</button>
-      <p class="warn">O que for digitado fica só na memória desta aba e não aparece em nenhuma tela. Não recarregue a página depois de guardar.</p>
+      <p class="warn" id="warn"></p>
     </div>
   </div>
 

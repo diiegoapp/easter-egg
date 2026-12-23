@@ -37,6 +37,8 @@
     background:var(--accent);color:var(--accent-ink);cursor:pointer;}
   .card .ghost{width:100%;margin-top:10px;font:inherit;font-size:14px;padding:10px;border-radius:12px;cursor:pointer;
     background:transparent;color:var(--muted);border:1px dashed var(--line);}
+  #code{text-transform:uppercase;text-align:center;font-weight:700;letter-spacing:.3em;}
+  .card .go:disabled{opacity:.6;cursor:default;}
   #err{min-height:20px;margin:10px 0 0;font-size:14px;color:var(--danger);}
   .warn{margin:14px 0 0 !important;font-size:13px !important;}
 

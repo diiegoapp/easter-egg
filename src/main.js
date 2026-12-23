@@ -3,6 +3,7 @@ import '@fontsource/fredoka/400.css';
 import '@fontsource/fredoka/600.css';
 import '@fontsource/fredoka/700.css';
 import './style.css';
+import { decodeSexo } from '../shared/codec.js';
 
 // Garante que a fonte esteja carregada antes de desenhar texto nas texturas (blocos, placas, rótulos).
 try {
@@ -21,6 +22,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
    ========================================================= */
 let SECRET = null, REHEARSAL = false;
 let state = 'secret';                 // secret | lobby | countdown | play | reveal
+// build:single (offline): o sexo é digitado na hora. Build web: vem do servidor a partir do código secreto.
+const OFFLINE = import.meta.env.MODE === 'single';
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 function parseSecret(s) {
   s = norm(s);
@@ -850,6 +853,7 @@ function revealUpdate(dt) {
 function update(dt) {
   T += dt;
   if (state === 'secret') return;
+  emergencySkip(dt);
   for (const p of players) if (p.src && p.src.type === 'pad' && !getPad(p.src.index)) p.src = null;
   if (players.some(p => !p.src)) tryAssignPads();
   if (state === 'lobby' && players.every(p => p.src)) { state = 'countdown'; cdT = 3; lastN = 4; }
@@ -878,7 +882,16 @@ function update(dt) {
   if (state !== 'reveal') shake *= Math.exp(-6 * dt);
 }
 
-function debugSkip() {           // só no modo ensaio: tecla N
+// Emergência no jogo real: segurar Shift esquerdo + N por 2 s pula a fase atual (sem aviso na tela).
+// Não vale no ensaio (lá a tecla N já pula), no bloco final nem na revelação.
+let skipHold = 0, skipLock = false;
+function emergencySkip(dt) {
+  if (!(keys.has('ShiftLeft') && keys.has('KeyN'))) { skipHold = 0; skipLock = false; return; }
+  if (REHEARSAL || skipLock || state !== 'play' || cur > 4) { skipHold = 0; return; }
+  skipHold += dt;
+  if (skipHold >= 2) { skipHold = 0; skipLock = true; debugSkip(); }   // só repete depois de soltar as teclas
+}
+function debugSkip() {           // pula a fase atual (ensaio: tecla N; jogo real: atalho de emergência)
   if (cur > 4) return;
   const b = blocks[cur];
   { stage1.open = true; stage1.anim = 1; world.gate.off = true; world.gate.y = -2.5; world.gate.top = -0.5; world.gate.mesh.position.y = -2.5; }
@@ -1060,28 +1073,75 @@ function ui() {
    TELA DO SEGREDO: ligações
    ========================================================= */
 function showErr(m) { $('err').textContent = m; }
+function clearFields() { ['s1', 's2', 'code'].forEach(id => { const el = $(id); if (el) el.value = ''; }); }
 function startGame(msgText) {
   $('secret').hidden = true; showErr('');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   initAudio(); resetGame('lobby'); toast(msgText);
 }
+
+// Cada build usa só um modo de entrada; o bloco do outro sai do DOM.
+if (OFFLINE) {
+  $('byCode').remove();
+  $('go').textContent = 'Guardar segredo e começar';
+  $('warn').textContent = 'O que for digitado fica só na memória desta aba e não aparece em nenhuma tela. Não recarregue a página depois de guardar.';
+} else {
+  $('manual').remove();
+  $('go').textContent = 'Entrar';
+  $('warn').textContent = 'O resultado só aparece na revelação final. Se a página recarregar, é só digitar o código de novo.';
+}
+
+/* --- build:single (offline): digitação manual, o sexo nunca sai da memória --- */
 function submitSecret() {
   const a = parseSecret($('s1').value), b = parseSecret($('s2').value);
-  $('s1').value = ''; $('s2').value = '';
+  clearFields();
   if (!a || !b) { showErr('Não entendi. Digite menino ou menina nos dois campos.'); $('s1').focus(); return; }
   if (a !== b) { showErr('Os dois campos não batem. Digite de novo.'); $('s1').focus(); return; }
   SECRET = a; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
   startGame('Segredo guardado. Pode devolver o notebook!');
 }
-$('go').addEventListener('click', submitSecret);
-$('s1').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('s2').focus(); } });
-$('s2').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitSecret(); } });
+
+/* --- build web: código secreto validado no servidor; depois disso o jogo não usa mais a rede --- */
+const normCode = v => String(v).toUpperCase().replace(/[\s-]+/g, '');
+let entrando = false;
+async function submitCode() {
+  if (entrando) return;
+  const codigo = normCode($('code').value);
+  if (codigo.length !== 6) { showErr('O código tem 6 letras e números. Confira e digite de novo.'); $('code').focus(); return; }
+  entrando = true; $('go').disabled = true; $('go').textContent = 'Conferindo…'; showErr('');
+  try {
+    let res = null, corpo = null;
+    const ctl = new AbortController(), limite = setTimeout(() => ctl.abort(), 10000);
+    try {
+      res = await fetch('/api/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ codigo }), signal: ctl.signal });
+      if (res.ok) corpo = await res.json();
+    } catch (e) { res = null; } finally { clearTimeout(limite); }
+    if (!res) { showErr('Sem conexão com o servidor. Confira a internet do notebook e tente de novo.'); return; }
+    if (res.status === 404) { showErr('Código não encontrado. Confira as letras e os números e tente de novo.'); $('code').focus(); $('code').select(); return; }
+    if (res.status === 429) { showErr('Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'); return; }
+    if (res.status >= 500) { showErr('O servidor está com problema. Tente de novo em instantes.'); return; }
+    const sexo = res.ok && corpo && corpo.ok ? decodeSexo(corpo.r) : null;
+    if (!sexo) { showErr('O servidor respondeu algo inesperado. Tente de novo.'); return; }
+    clearFields();
+    SECRET = sexo; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
+    startGame('Código aceito. Boa sorte!');
+  } finally { entrando = false; $('go').disabled = false; $('go').textContent = 'Entrar'; }
+}
+
+if (OFFLINE) {
+  $('go').addEventListener('click', submitSecret);
+  $('s1').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('s2').focus(); } });
+  $('s2').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitSecret(); } });
+} else {
+  $('go').addEventListener('click', submitCode);
+  $('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitCode(); } });
+}
 $('rehearsal').addEventListener('click', () => {
-  $('s1').value = ''; $('s2').value = '';
+  clearFields();
   SECRET = Math.random() < 0.5 ? 'o' : 'a'; REHEARSAL = true; $('keys').textContent = 'F: tela cheia · N: pular fase (só no ensaio)';
   startGame('Modo ensaio: resultado sorteado, não vale.');
 });
-setTimeout(() => $('s1').focus(), 50);
+setTimeout(() => $(OFFLINE ? 's1' : 'code').focus(), 50);
 
 /* =========================================================
    INÍCIO
