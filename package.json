@@ -6,7 +6,8 @@
   "description": "Jogo cooperativo 3D (2 jogadores) para o chá revelação",
   "scripts": {
     "dev": "vite",
-    "test": "node tests/simulate.mjs",
+    "start": "node server/index.js",
+    "test": "node tests/simulate.mjs && node tests/server.mjs",
     "build": "vite build",
     "build:single": "vite build --mode single",
     "preview": "vite preview"

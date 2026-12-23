@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1d1d33">
+<title>Código secreto</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;min-height:100%;}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14142b;color:#f2f2ff;
+    padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));display:flex;justify-content:center;}
+  main{width:100%;max-width:460px;margin:auto 0;}
+  h1{font-size:28px;line-height:1.15;margin:0 0 10px;}
+  p{font-size:18px;line-height:1.5;margin:0 0 18px;color:#c9c9e6;}
+  button{display:block;width:100%;font:inherit;font-weight:800;border:0;border-radius:18px;cursor:pointer;color:#fff;
+    min-height:64px;padding:16px;font-size:22px;margin:0 0 14px;touch-action:manipulation;}
+  button:disabled{opacity:.55;cursor:default;}
+  button:focus-visible{outline:4px solid #ffd23f;outline-offset:3px;}
+  .boy{background:#2f7bea;min-height:104px;font-size:32px;letter-spacing:.04em;}
+  .girl{background:#e0408a;min-height:104px;font-size:32px;letter-spacing:.04em;}
+  .ok{background:#2e9e5b;}
+  .ghost{background:transparent;border:2px solid #4a4a78;color:#c9c9e6;font-weight:600;}
+  .escolha{font-weight:800;color:#fff;}
+  .codigo{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;font-size:clamp(36px,13vw,64px);
+    letter-spacing:.14em;text-align:center;background:#1d1d33;border:2px solid #4a4a78;border-radius:20px;padding:22px 8px 22px 22px;
+    margin:0 0 18px;user-select:all;-webkit-user-select:all;color:#fff;word-break:keep-all;}
+  .aviso{background:#3b2f10;border:2px solid #ffd23f;color:#ffe9a8;border-radius:16px;padding:14px 16px;font-size:17px;line-height:1.45;margin:0 0 18px;}
+  #erro{min-height:24px;margin:0 0 12px;color:#ff8a80;font-size:17px;line-height:1.4;}
+  #copiado{min-height:22px;text-align:center;color:#7be0a4;font-size:17px;margin:-4px 0 10px;}
+  [hidden]{display:none !important;}
+</style>
+</head>
+<body>
+<main>
+
+  <section id="passoEscolher">
+    <h1>Segredo do bebê</h1>
+    <p>Toque na opção. Só você vai ver essa escolha.</p>
+    <button type="button" id="bMenino" class="boy">MENINO</button>
+    <button type="button" id="bMenina" class="girl">MENINA</button>
+  </section>
+
+  <section id="passoConfirmar" hidden>
+    <h1>Confirma?</h1>
+    <p>Você escolheu <span id="textoEscolha" class="escolha"></span>. Confirma?</p>
+    <div id="erro" role="alert"></div>
+    <button type="button" id="bConfirmar" class="ok">Sim, confirmo</button>
+    <button type="button" id="bVoltar" class="ghost">Voltar</button>
+  </section>
+
+  <section id="passoCodigo" hidden>
+    <h1>Código gerado</h1>
+    <div id="codigo" class="codigo" aria-live="polite"></div>
+    <div id="copiado" role="status"></div>
+    <button type="button" id="bCopiar" class="ok">Copiar código</button>
+    <div class="aviso"><strong>Envie só o código.</strong> Não escreva nada sobre menino ou menina na mensagem. O código sozinho não mostra o resultado, e ele fica guardado com segurança no servidor.</div>
+    <p style="font-size:15px">Esta tela não mostra mais a sua escolha. Se precisar de outro código, recarregue a página.</p>
+  </section>
+
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var escolha = null;                 // 'menino' | 'menina': só existe na memória, até gerar o código
+  var codigoAtual = '';
+  var enviando = false;
+
+  function mostrar(id) {
+    ['passoEscolher', 'passoConfirmar', 'passoCodigo'].forEach(function (p) { $(p).hidden = (p !== id); });
+    window.scrollTo(0, 0);
+  }
+  function escolher(valor) {
+    escolha = valor;
+    $('textoEscolha').textContent = valor.toUpperCase();
+    $('erro').textContent = '';
+    mostrar('passoConfirmar');
+  }
+  $('bMenino').addEventListener('click', function () { escolher('menino'); });
+  $('bMenina').addEventListener('click', function () { escolher('menina'); });
+  $('bVoltar').addEventListener('click', function () {
+    escolha = null; $('textoEscolha').textContent = ''; $('erro').textContent = ''; mostrar('passoEscolher');
+  });
+
+  $('bConfirmar').addEventListener('click', function () {
+    if (enviando || !escolha) return;
+    enviando = true; $('bConfirmar').disabled = true; $('bVoltar').disabled = true; $('erro').textContent = '';
+    var ctl = new AbortController();
+    var tempo = setTimeout(function () { ctl.abort(); }, 12000);
+    fetch('/api/segredo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ sexo: escolha }), signal: ctl.signal
+    }).then(function (r) {
+      if (r.status === 429) throw new Error('limite');
+      if (!r.ok) throw new Error('servidor');
+      return r.json();
+    }).then(function (j) {
+      if (!j || typeof j.codigo !== 'string') throw new Error('servidor');
+      escolha = null; $('textoEscolha').textContent = '';         // a escolha some da tela e da memória
+      codigoAtual = j.codigo;
+      $('codigo').textContent = j.codigo.slice(0, 3) + '\u2009' + j.codigo.slice(3);
+      mostrar('passoCodigo');
+    }).catch(function (e) {
+      var m = e && e.message === 'limite' ? 'Muitas tentativas seguidas. Espere um pouco e tente de novo.'
+        : e && e.message === 'servidor' ? 'O servidor teve um problema. Tente de novo em instantes.'
+        : 'Sem conexão com a internet. Confira o sinal e tente de novo.';
+      $('erro').textContent = m;
+    }).then(function () {
+      clearTimeout(tempo); enviando = false; $('bConfirmar').disabled = false; $('bVoltar').disabled = false;
+    });
+  });
+
+  function avisarCopiado(ok) {
+    $('copiado').textContent = ok ? 'Copiado! Agora cole na mensagem.' : 'Não consegui copiar. Segure o código na tela para copiar.';
+    setTimeout(function () { $('copiado').textContent = ''; }, 3500);
+  }
+  $('bCopiar').addEventListener('click', function () {
+    function plano2() {
+      try {
+        var t = document.createElement('textarea');
+        t.value = codigoAtual; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select(); t.setSelectionRange(0, 99);
+        var ok = document.execCommand('copy'); document.body.removeChild(t); avisarCopiado(ok);
+      } catch (e) { avisarCopiado(false); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(codigoAtual).then(function () { avisarCopiado(true); }, plano2);
+    } else plano2();
+  });
+})();
+</script>
+</body>
+</html>
