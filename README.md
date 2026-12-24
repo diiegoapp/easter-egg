@@ -6,13 +6,13 @@ uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é 
 ## Como o segredo funciona
 
 1. Quem sabe o sexo abre **`/segredo`** no celular (https://easteregg.datrym.com/segredo), toca em MENINO ou
-   MENINA, confirma e recebe um **código de 6 caracteres**.
+   MENINA, digita o **nome do bebê**, confirma e recebe um **código de 6 caracteres**.
 2. Essa pessoa manda **só o código** a quem vai jogar.
 3. No jogo, na tela inicial, digita-se o código (aceita minúsculas, espaços e hífen). O resultado só aparece na
    revelação final. O código não é de uso único: se a página recarregar, é só digitar de novo.
 
-O sexo fica guardado **somente no arquivo de dados do servidor** (`DATA_DIR/segredos.json`); no navegador ele
-vive só na memória da aba. Depois de validado o código, o jogo não usa mais a rede.
+O sexo e o nome ficam guardados **somente no arquivo de dados do servidor** (`DATA_DIR/segredos.json`); no navegador
+vivem só na memória da aba. O nome (2 a 24 letras, com acento, espaço, hífen ou apóstrofo) aparece no letreiro da revelação. Depois de validado o código, o jogo não usa mais a rede.
 
 **Plano B (offline):** `npm run build:single` gera `dist-single/index.html`, um arquivo único que funciona sem
 internet e sem servidor. Nele a tela inicial é a antiga: um convidado digita o sexo duas vezes (campos mascarados).
@@ -30,8 +30,8 @@ Para o código secreto funcionar no `npm run dev`, suba também a API num segund
 `/api` para `localhost:3000`; mude com `API_URL`):
 
 ```bash
-DATA_DIR=.data npm start             # bash / Git Bash
-$env:DATA_DIR=".data"; npm start     # PowerShell
+DATA_DIR=.dados npm start            # bash / Git Bash
+$env:DATA_DIR=".dados"; npm start    # PowerShell
 ```
 
 A página do celular fica em http://localhost:5173/segredo. Ou use o botão "Fazer um ensaio" (não precisa de servidor).
@@ -74,8 +74,8 @@ Variáveis: `PORT` (padrão 3000), `DATA_DIR` (padrão `/data`), `PROXY_HOPS` (p
 
 | Rota | O que faz |
 |---|---|
-| `POST /api/segredo {sexo}` | Cria um código de 6 caracteres (`menino` ou `menina`) |
-| `POST /api/entrar {codigo}` | Devolve `{ok, r}` com o resultado ofuscado; 404 se o código não existe |
+| `POST /api/segredo {sexo, nome}` | Cria um código de 6 caracteres (`menino` ou `menina`, nome de 2 a 24 letras) |
+| `POST /api/entrar {codigo}` | Devolve `{ok, r, n}` com sexo e nome ofuscados; 404 se o código não existe |
 | `GET /api/health` | `{ok:true}` (usado pelo `HEALTHCHECK`) |
 | `GET /segredo` | Página `segredo.html` |
 
@@ -92,6 +92,12 @@ O IP vem do último valor de `X-Forwarded-For` (o que o proxy anexou).
 - O `HEALTHCHECK` do Dockerfile consulta `/api/health`.
 - **Em produção nunca abra o conteúdo de `/data`:** há um código real lá. Verifique tudo pela API.
 
+## Branches e ambientes
+
+`dev` (local: `DATA_DIR=.dados npm start`) -> `hmg` (https://hmg-easteregg.datrym.com) -> `main` (https://easteregg.datrym.com).
+Cada app do Coolify publica só a sua branch e a hmg tem volume `/data` próprio. O avanço entre ambientes só acontece
+com aprovação explícita (detalhes no CLAUDE.md).
+
 ## Depuração
 
 - **Modo ensaio:** na tela do segredo, botão "Fazer um ensaio" (resultado sorteado, sem servidor). Nele, a tecla **N**
@@ -105,7 +111,7 @@ O IP vem do último valor de `X-Forwarded-For` (o que o proxy anexou).
 
 ## Controles
 
-- Controle: analógico move, **A** pula, **B** segura (e comemora fora do final).
+- Controle PS4 (Chrome/Edge): analógico move, **✕** pula, **○** segura (e comemora fora do final); vibra ao revelar letras, na vassoura e no final. Em controle Xbox: A pula, B segura.
 - Teclado 1: **WASD** + **Espaço** (pula) + **E** (segura).
 - Teclado 2: **Setas** + **Enter** (pula) + **Shift direito** (segura).
 - **T** troca os papéis no lobby, **F** tela cheia, **R** reinicia depois da revelação.

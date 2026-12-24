@@ -7,16 +7,17 @@ Cada jogador usa um controle USB ou metade do teclado; ao completar 5 fases, as 
 são reveladas uma a uma e o bloco final exibe O ou A (MENINO / MENINA).
 
 **Como o segredo chega ao jogo (build web):** quem sabe o sexo abre `/segredo` no celular, escolhe
-MENINO ou MENINA, confirma e recebe um **código de 6 caracteres**. Só o código é enviado a quem vai
+MENINO ou MENINA, digita o **nome do bebê**, confirma e recebe um **código de 6 caracteres**. Só o código é enviado a quem vai
 jogar. Na tela inicial do jogo, digita-se o código; o jogo chama `POST /api/entrar`, recebe o resultado
-ofuscado (`r`), guarda **só na memória da aba** (`let SECRET`) e nunca o mostra antes da revelação final.
+ofuscado (`r` = sexo, `n` = nome), guarda **só na memória da aba** (`let SECRET`, `let NOME`) e nunca os mostra antes da revelação final.
 O código não é de uso único (pode ser digitado de novo se a página recarregar).
 
 **Plano B offline:** `npm run build:single` gera `dist-single/index.html` (arquivo único, sem servidor
 e sem internet). Nele (`import.meta.env.MODE === 'single'`) vale a tela antiga: o sexo é digitado duas vezes
 por um convidado, e fica só na memória da aba.
 
-A festa é no **domingo, 27/12/2026**. Produção: https://easteregg.datrym.com (Coolify + Cloudflare).
+A festa é no **domingo, 27/12/2026**. Produção: https://easteregg.datrym.com; homologação: https://hmg-easteregg.datrym.com
+(Coolify + Cloudflare). Veja "Fluxo de branches e ambientes" abaixo.
 
 ## Comandos
 
@@ -115,3 +116,21 @@ Exemplos: `adiciona suporte a gamepad`, `corrige colisão na fase 2`, `refatora 
 
 Segurar **Shift esquerdo + N por 2 segundos** pula a fase atual, sem aviso na tela. Não vale no bloco final nem
 na revelação, e no ensaio a tecla N já pula na hora. Só repete depois de soltar as teclas.
+
+## Nome do bebê
+O nome é tão secreto quanto o sexo: só no arquivo de dados do servidor e na memória da aba. Nunca em log nem em armazenamento do navegador. A regra de validação está em `shared/nome.js` (repetida em `public/segredo.html`).
+
+## Fluxo de branches e ambientes
+
+| Branch | Ambiente | Onde |
+|---|---|---|
+| `dev` | desenvolvimento e teste local | `DATA_DIR=.dados npm start` (http://localhost:3000) |
+| `hmg` | homologação | https://hmg-easteregg.datrym.com (Coolify, app `easter-egg-hmg`, branch `hmg`) |
+| `main` | produção | https://easteregg.datrym.com (Coolify, app `easter-egg`, branch `main`) |
+
+- Trabalhe sempre na `dev`. **Nunca** faça merge em `hmg` ou `main`, nem deploy de hmg ou produção, por conta própria.
+- Só avance de ambiente quando o Diego escrever:
+  - **"ok dev"**: merge `dev` -> `hmg`, push, deploy da hmg e verificação de `/api/health`.
+  - **"ok hmg"**: merge `hmg` -> `main`, push, deploy de produção, verificação de `/api/health` e gerar de novo `dist-single/index.html`.
+- Cada aplicação do Coolify publica só a sua branch. A hmg tem armazenamento `/data` próprio: nunca compartilhe o volume da produção.
+- Em produção nunca leia o conteúdo de `/data`.
