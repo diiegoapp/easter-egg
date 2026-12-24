@@ -143,8 +143,17 @@ check(els.code.value === '', 'campo do código é apagado depois da validação'
 check(G.NOME === 'Maria José', 'o nome do bebê chega decodificado, com acento');
 const chamadasNoLogin = chamadas.length; modoRede = 'rede';                  // dali em diante a rede "cai": o jogo não pode depender dela
 key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
-step(200);
+step(3);
+check(G.state === 'countdown' && /Jogadores prontos\? Três chaves abrem o ovo dourado\./.test(els.aviso.textContent) && els.hint.textContent === 'Jogadores prontos? Três chaves abrem o ovo dourado.', 'abertura: "Jogadores prontos? Três chaves abrem o ovo dourado." no aviso e na dica');
+step(197);
 check(G.state === 'play', 'contagem regressiva leva ao jogo');
+check(G.ovo.keys.length === 3 && G.ovo.hud.length === 3 && G.ovo.keys.every(k => !k.have) && G.ovo.hud.every(h => !/\bon\b/.test(h.className)), 'três espaços de chave na tela, todos vazios no começo');
+check(G.blocks[5].mesh.visible === false && G.ovo.egg && G.ovo.egg.g.visible, 'o ovo dourado ocupa o lugar do último bloco');
+{
+  const matiz = c => { const h = { h: 0, s: 0, l: 0 }; c.getHSL(h); return h.s < 0.15 ? -1 : h.h * 360; };
+  const cores = [G.ovo.egg.mat.color, G.ovo.egg.mat.emissive, ...G.ovo.keys.flatMap(k => [k.mat.color, k.mat.emissive]), ...G.ovo.egg.holes.map(h => h.ringM.color)];
+  check(cores.every(c => { const m = matiz(c); return m < 0 || m < 190 || m > 345; }), 'antes da revelação nada de azul ou rosa no ovo e nas chaves (cores do material)');
+}
 const [P, M] = G.players;
 
 press(['KeyW'], 60);
@@ -237,12 +246,14 @@ G.keys.add('ShiftRight'); step(60); const lentaSemChegar = L0.slow; G.keys.delet
 check(!L1.helping && lentaSemChegar > 0.95, 'segurar ○ antes de chegar não ajuda ninguém');
 tp(P, L0.x0, LANE_FIN); step(3);
 check(L0.arrived && !L1.arrived && L0.prog === 1, 'Papai chega ao fim da pista primeiro');
+check(G.ovo.keys[0].have && !G.ovo.keys[1].have && /\bon\b/.test(G.ovo.hud[0].className) && !/\bon\b/.test(G.ovo.hud[1].className) && /Papai ganhou a chave/.test(els.aviso.textContent), 'o Papai ganha a chave no fim da pista dele (e a Mamãe ainda não)');
 G.keys.add('KeyE'); step(90);
 check(L0.helping && L1.slow < 0.6 && L0.slow > 0.95, 'Papai segura ○ no círculo: os obstáculos da Mamãe ficam mais lentos');
 G.keys.delete('KeyE'); step(150);
 check(!L0.helping && L1.slow > 0.95, 'soltou ○: os obstáculos voltam à velocidade normal');
 tp(M, L1.x0, LANE_FIN); step(3);
 check(L1.arrived, 'Mamãe chega ao fim da pista');
+check(G.ovo.keys[1].have && /\bon\b/.test(G.ovo.hud[1].className) && !G.ovo.keys[2].have, 'a Mamãe ganha a chave no fim da pista dela (a da Sofia só no fim da fase dela)');
 check(ate(() => G.pistas.ph === 'merge', 300), 'quando os dois chegam as telas começam a se juntar');
 step(30);
 check(desenhos() === 3 && G.pistas.k > 0 && G.pistas.k < 1, 'as telas se juntando: 3 áreas desenhadas (mundo crescendo no meio)');
@@ -361,8 +372,38 @@ check(G.bonus.got > 0 && G.bonus.got < G.bonus.notes.length, 'as notas são só 
 check(ate(() => G.bonus.done, 60 * 30) && !G.bonus.on && G.bonus.popped === G.BON.n && G.bonus.bursts === G.BON.n, 'sem comando ela dá as cortadas que faltam sozinha, todos os balões estouram e o bônus termina');
 check(!G.musica.on && !G.bonus.balls.some(q => q.m.visible), 'a trilha para no fim da fase');
 step(3); P.invul = M.invul = 0; step(2);
-check(P.o.g.visible && M.o.g.visible && !G.bonus.char.g.visible && Math.abs(G.camera.position.x) < 80, 'Papai e Mamãe voltam à cena e a câmera volta ao mundo principal');
-check(G.cur === 5 && G.state === 'play' && ate(() => G.blocks[5].active, 5), 'o bônus não perde nem avança nenhuma letra e libera o último bloco');
+check(P.o.g.visible && M.o.g.visible && Math.abs(G.camera.position.x) < 80, 'Papai e Mamãe voltam à cena e a câmera volta ao mundo principal');
+check(G.cur === 5 && G.state === 'play' && !G.blocks[5].active, 'o bônus não perde nem avança nenhuma letra; o último bloco (ovo) ainda espera as chaves');
+
+// ---- três chaves e ovo dourado: a) Sofia, b) devolver o controle, c) Papai e Mamãe, d) quebrar o selo ----
+const OV = G.ovo, ovoZ = G.blocks[5].z;
+check(OV.keys[2].have && !OV.keys[2].inside && OV.on && OV.ph === 'sofia', 'a Sofia ganhou a chave no fim da fase dela; (a) agora é a vez dela colocar a chave');
+check(/\bon\b/.test(OV.hud[2].className) && !/\bin\b/.test(OV.hud[2].className), 'o espaço da chave da Sofia acende na tela');
+check(Math.abs(G.camera.position.x) < 6 && Math.abs(G.camera.position.z - (ovoZ + 10.5)) < 3.5 && G.camera.position.y > 3, 'a câmera vai ao ovo (z ' + G.camera.position.z.toFixed(1) + ')');
+check(/Sofia, coloque sua chave!/.test(els.aviso.textContent), 'aviso "Sofia, coloque sua chave!"');
+step(60);
+check(G.bonus.char.g.visible && Math.abs(G.bonus.s.x) < 1 && G.bonus.s.z > ovoZ + 2 && G.bonus.s.z < ovoZ + 6 && P.o.g.visible && M.o.g.visible, 'a Sofia aparece em frente ao ovo, entre o Papai e a Mamãe');
+
+press(['KeyE', 'ShiftRight'], 8); press(['Space', 'Enter'].slice(0, 0), 1);
+check(OV.ph === 'sofia' && OV.keys[0].u < 0 && OV.keys[1].u < 0, 'nessa etapa só a Sofia coloca chave (o ○ dos pais não faz nada)');
+const padO = { connected: true, index: 3, buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0, 0, 0] };
+navigator.getGamepads = () => [null, null, null, padO];
+padO.buttons[1].pressed = true; step(4); padO.buttons[1].pressed = false; step(4);
+check(OV.ph === 'sofia', 'só o ✕ coloca a chave: o ○ não');
+padO.buttons[0].pressed = true; step(3); padO.buttons[0].pressed = false; step(10);
+check(OV.keys[2].u >= 0 && OV.keys[2].u < 1 && OV.keys[2].g.visible && OV.ph === 'volta', '✕ em qualquer controle: a chave da Sofia sai voando até o ovo');
+check(ate(() => OV.keys[2].inside, 90) && /\bin\b/.test(OV.hud[2].className) && OV.egg.holes[2].ringM.color.getHexString() === 'ffd23f', 'a chave da Sofia entra no ovo e a fechadura acende (ouro)');
+step(10);
+check(/Devolva o controle ao papai e à mamãe/.test(els.aviso.textContent), '(b) aviso "Devolva o controle ao papai e à mamãe"');
+check(ate(() => OV.ph === 'pais', 300) && OV.on && !G.blocks[5].active, '(c) agora é a vez do Papai e da Mamãe; o ovo continua trancado');
+press(['Space'], 4); step(4);
+check(OV.keys[0].u >= 0 && OV.keys[1].u < 0 && /Falta a Mamãe/.test(els.hint.textContent), 'o Papai aperta ✕ (Espaço) no controle dele: a chave dele voa; falta a da Mamãe');
+check(ate(() => OV.keys[0].inside, 90) && !OV.done && !G.blocks[5].active, 'a chave do Papai entra e o ovo ainda espera a Mamãe');
+press(['Enter'], 4);
+check(ate(() => OV.keys[1].inside, 90) && OV.egg.holes[1].ringM.color.getHexString() === 'f4f1e4' && OV.egg.holes[0].ringM.color.getHexString() === 'ff9a3c', 'a Mamãe aperta ✕ (Enter): a chave dela entra (prata) e a do Papai está lá (cobre)');
+check(ate(() => OV.done, 30) && !OV.on && OV.ph === 'pronto' && OV.hud.every(h => /\bin\b/.test(h.className)), 'as três chaves estão no ovo e os três espaços acendem');
+check(ate(() => G.blocks[5].active, 5) && /Os dois pulem embaixo/.test(els.hint.textContent), '(d) o ovo fica ativo: os dois quebram o selo com a mecânica de sempre');
+navigator.getGamepads = () => [];
 
 const toastAntes = els.toast.textContent;
 press(['ShiftLeft', 'KeyN'], 150);
@@ -372,8 +413,11 @@ tp(P, -0.4, -196); tp(M, 0.4, -196); step(5); press(['Space', 'Enter'], 14); ste
 check(G.fin.unlocked, 'pulo sincronizado quebra o selo');
 tp(P, -4.5, -199); tp(M, 4.5, -199); step(5); press(['KeyE', 'ShiftRight'], 190);
 check(G.state === 'reveal', 'segurar juntos por 3s inicia a revelação');
-step(180);
-check(G.revealed, 'a revelação acontece (resultado: ' + (G.SECRET === 'o' ? 'menino' : 'menina') + ')');
+check(G.ovo.egg.crack.visible && G.ovo.egg.crack.geometry.drawRange.count > 0, 'ao segurar juntos o ovo racha (a rachadura em zigue-zague aparece)');
+step(114);
+check(G.revealed && G.blocks[5].mesh.visible && G.ovo.egg.upper.position.x > 0.5 && G.ovo.egg.lower.position.x < -0.3, 'a revelação acontece: o ovo se abre (as metades se separam) e sai o ' + (G.SECRET === 'o' ? 'O' : 'A') + ' (resultado: ' + (G.SECRET === 'o' ? 'menino' : 'menina') + ')');
+check(G.bonus.char.g.visible && Math.abs(G.bonus.s.x) < 2 && G.bonus.s.z < ovoZ - 2, 'a Sofia aparece ao lado dos pais na revelação');
+step(66);
 const letreiro = els.banner, cl = c => letreiro.classList.contains(c);
 check(cl('on') && !cl('nome') && !cl('mini') && letreiro.querySelector('.b2').textContent === 'MENINA!' && letreiro.querySelector('.b1').textContent === 'É uma', 'revelação: primeiro só "É uma menina!" aparece grande');
 check(letreiro.querySelector('.bn').textContent === 'Maria José', 'o nome do bebê já está no letreiro (escondido até o segundo tempo)');
@@ -411,7 +455,9 @@ ate(() => !G.pistas.on, 200);
 for (let i = 0; i < 3; i++) { press(['ShiftLeft', 'KeyN'], 130); step(2); }
 check(G.cur === 5 && G.state === 'play' && G.bonus.pending, 'pula até a última letra; vem o bônus da irmã mais velha');
 press(['ShiftLeft', 'KeyN'], 130); step(2);
-check(G.cur === 5 && G.bonus.done && !G.bonus.pending && !G.bonus.on, 'o atalho de emergência também pula o bônus');
+check(G.cur === 5 && G.bonus.done && !G.bonus.pending && !G.bonus.on && G.ovo.on, 'o atalho de emergência também pula o bônus (e vão para as chaves)');
+press(['ShiftLeft', 'KeyN'], 130); step(2);
+check(G.cur === 5 && G.ovo.done && !G.ovo.on && G.ovo.keys.every(k => k.inside), 'o atalho de emergência também pula a colocação das chaves');
 press(['ShiftLeft', 'KeyN'], 130); step(2);
 check(G.cur === 5 && G.state === 'play', 'no bloco final o atalho já não pula');
 
@@ -433,7 +479,13 @@ const tRun = (frames - fbE) / 60;
 check(tRun >= 45 && tRun <= 62, 'ensaio: o percurso dura de 45 a 60 s mesmo sem ninguém mexer (' + tRun.toFixed(1) + ' s, ' + G.bonus.bumps + ' batidas, ' + G.bonus.jumps + ' pulos)');
 check(minYE >= 0, 'ensaio: sem buracos (a Sofia nunca passa do chão)');
 check(ate(() => G.bonus.done, 60 * 40) && G.bonus.bursts === G.BON.n && !G.musica.on, 'ensaio: ela estoura os balões sozinha, a música para e o bônus termina (' + ((frames - fbE) / 60).toFixed(1) + ' s no total)');
-check(ate(() => G.blocks[5].active, 5), 'ensaio: terminado o bônus o último bloco fica ativo');
+check(G.ovo.on && G.ovo.ph === 'sofia' && !G.blocks[5].active, 'ensaio: terminado o bônus a câmera vai ao ovo e o último bloco continua trancado');
+const fo = frames;
+check(ate(() => G.ovo.ph === 'volta', 60 * 17) && (frames - fo) / 60 > 14.5 && (frames - fo) / 60 < 16.5, 'ensaio: se ninguém apertar em 15 s a chave da Sofia entra sozinha (' + ((frames - fo) / 60).toFixed(1) + ' s)');
+check(ate(() => G.ovo.ph === 'pais', 60 * 8), 'ensaio: depois da Sofia vem a vez do Papai e da Mamãe');
+const fo2 = frames;
+check(ate(() => G.ovo.done, 60 * 20) && (frames - fo2) / 60 > 14.5 && (frames - fo2) / 60 < 17.5 && G.ovo.keys.every(k => k.inside), 'ensaio: se ninguém apertar em 15 s as chaves do Papai e da Mamãe entram sozinhas (' + ((frames - fo2) / 60).toFixed(1) + ' s)');
+check(ate(() => G.blocks[5].active, 5), 'ensaio: com as três chaves no ovo o último bloco (ovo) fica ativo');
 
 // chaves das novidades: com cada uma desligada o jogo volta ao fluxo anterior
 let variante = 0;
@@ -444,24 +496,31 @@ async function jogoComChaves(chaves) {
   els.rehearsal.listeners.click();
   key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
   passo(200);
-  let pistas = false, bonus = false;
+  let pistas = false, bonus = false, ovo = false;
   for (let i = 0; i < 5; i++) {
     g.skip(); passo(2);
     if (g.pistas.pending) { pistas = true; g.skip(); passo(2); }
     if (g.bonus.pending) { bonus = true; g.skip(); passo(2); }
+    if (g.ovo.pending || g.ovo.on) { ovo = true; g.skip(); passo(2); }
   }
   passo(5);
-  return { g, pistas, bonus, cur: g.cur, final: g.blocks[5].active, naTela: g.pistas.on || g.bonus.on };
+  return { g, pistas, bonus, ovo, cur: g.cur, final: g.blocks[5].active, naTela: g.pistas.on || g.bonus.on || g.ovo.on };
 }
 const semNada = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false });
-check(!semNada.pistas && !semNada.bonus && semNada.cur === 5 && semNada.final && !semNada.naTela, 'com as duas chaves desligadas o jogo volta ao fluxo anterior (5 fases e bloco final direto)');
+check(!semNada.pistas && !semNada.bonus && semNada.ovo && semNada.cur === 5 && semNada.final && !semNada.naTela, 'com PISTAS_LIGADAS e BONUS_LIGADO desligadas ficam as 5 fases e o ovo (as chaves entram) antes do bloco final');
+check(semNada.g.ovo.keys.every(k => k.inside) && semNada.g.ovo.done, 'sem o bônus a chave da Sofia é entregue sozinha e entra no ovo junto com as outras');
+const tudoOff = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false, CHAVES_LIGADAS: false });
+check(!tudoOff.pistas && !tudoOff.bonus && !tudoOff.ovo && tudoOff.cur === 5 && tudoOff.final && !tudoOff.naTela, 'com as três chaves desligadas o jogo volta ao fluxo antigo (5 fases e bloco final direto)');
+check(tudoOff.g.ovo.keys.length === 0 && tudoOff.g.ovo.egg === null && tudoOff.g.ovo.hud.length === 0 && tudoOff.g.blocks[5].mesh.visible === true, 'sem CHAVES_LIGADAS não há ovo, nem chaves, nem espaços na tela: o último bloco é o cubo de sempre');
 check(semNada.g.lanes[0].hz.length === 0 && semNada.g.solids.length === G.solids.length - 10, 'com PISTAS_LIGADAS desligada as pistas nem são construídas');
 const tiposSofia = new Set(G.bonus.hz.map(h => h.type));
 check(['rede', 'bola', 'disco'].every(t => tiposSofia.has(t)) && tiposSofia.size === 3, 'obstáculos da Sofia: redes baixas, bolas de vôlei quicando e discos de vinil girando');
 const soBonus = await jogoComChaves({ PISTAS_LIGADAS: false });
-check(!soBonus.pistas && soBonus.bonus && soBonus.cur === 5 && soBonus.final, 'só PISTAS_LIGADAS desligada: o bônus continua e as pistas somem');
+check(!soBonus.pistas && soBonus.bonus && soBonus.ovo && soBonus.cur === 5 && soBonus.final, 'só PISTAS_LIGADAS desligada: o bônus e o ovo continuam e as pistas somem');
 const soPistas = await jogoComChaves({ BONUS_LIGADO: false });
-check(soPistas.pistas && !soPistas.bonus && soPistas.cur === 5 && soPistas.final, 'só BONUS_LIGADO desligada: as pistas continuam e o bônus some');
+check(soPistas.pistas && !soPistas.bonus && soPistas.ovo && soPistas.cur === 5 && soPistas.final, 'só BONUS_LIGADO desligada: as pistas e o ovo continuam e o bônus some');
+const soChaves = await jogoComChaves({ CHAVES_LIGADAS: false });
+check(soChaves.pistas && soChaves.bonus && !soChaves.ovo && soChaves.cur === 5 && soChaves.final && soChaves.g.ovo.keys.length === 0, 'só CHAVES_LIGADAS desligada: pistas e bônus continuam e o bloco final volta ao cubo');
 check(soPistas.g.bonus.hz.length === 0 && soPistas.g.bonus.char === null && soPistas.g.scene.children.length < G.scene.children.length, 'com BONUS_LIGADO desligada o cenário da Sofia nem é construído');
 
 // jogador de verdade no bônus: analógico sempre para frente e ✕ na frente dos obstáculos; o percurso dura de 45 a 60 s

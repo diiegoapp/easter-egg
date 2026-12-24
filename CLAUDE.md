@@ -29,11 +29,12 @@ por um convidado, e fica só na memória da aba.
   **Notas musicais** em `bonus.notes` (coletar = `bonus.got`++, contador `#snotas`; só bônus, nada depende delas). No fim o ✕ dá uma **cortada**: `popNext` solta uma bola (`bonus.balls`) que voa até o balão e `burstBalloon` estoura (`bonus.bursts`);
   quando os 8 estouram o último bloco é liberado. **Trilha**: `MUS`/`musicStart`/`musicTick`/`musicStop` sintetizam a música na hora (Web Audio, sem arquivos nem músicas de artistas; não adicione arquivos de áudio). Dados dela na constante `SOFIA` (nome, idade, gosto, cabelo, roupa; só o tema de vôlei e música existe, a
   idade define o ritmo e o número da camisa).
+- `CHAVES_LIGADAS`: **três chaves e ovo dourado** (arte e textos próprios). Abertura da partida (`ABERTURA`): "Jogadores prontos? Três chaves abrem o ovo dourado."; três espaços na tela (`#chaves`, `ovo.hud`). Papai e Mamãe ganham a chave no fim da própria pista (`lanesUpdate` → `darChave`) e a Sofia no fim da fase dela (`burstBalloon`). O ovo (`ovo.egg`, em `buildOvo`) **substitui visualmente o último bloco** (o sólido, `hitBlock` e a mecânica de `fin` não mudam; `blocks[5].mesh` fica escondido até a revelação). Sem azul nem rosa no ovo e nas chaves antes da revelação (cobre = Papai, prata = Mamãe, ouro = Sofia). Depois do bônus (`bonusFinish` → `ovoStart`): (a) câmera no ovo, "Sofia, coloque sua chave!", ✕ em qualquer controle; (b) "Devolva o controle ao papai e à mamãe"; (c) Papai (`p.jedge`, Espaço/botão 0 do controle dele) e Mamãe (Enter) colocam as chaves; (d) selo + segurar ○ como antes, o ovo racha e abre. Em (a) e (c) sem apertar por `OVO_T` (15 s) a chave entra sozinha. `stageLogic`: o bloco 5 só fica ativo com `bonus.done` (se ligado) e `ovo.done` (se ligado). A Sofia aparece ao lado dos pais na revelação (`ovoSofiaStep`). Com `BONUS_LIGADO` desligada a chave dela é entregue sozinha e a etapa (a) some. `ovo` entra em `window.__game`.
 - **Revelação**: 1º tempo "É um menino!/É uma menina!" grande; após `NOME_T` (3 s) o sexo encolhe e o nome entra como maior elemento
   (classe `nome` no `#banner`; `.b3` "Papai e Mamãe, vocês conseguiram!" fica numa linha própria, `display:block`, centralizada abaixo do nome); após mais `MINI_T` (6 s) o letreiro sobe e encolhe (`mini`). `fitNome` faz o nome de até 24 letras
   caber e grava `--fn`, que limita o tamanho do sexo no CSS para ele ficar sempre menor que o nome. Vale também no build offline.
 - **Faixa do início** (`makeBoard('Chá Revelação','Menino ou menina?')` em `buildWorld`, marcada com `userData.placaInicio`): `placaGuard` a esconde (fade) sempre que ela cai dentro de um campo de visão alargado da câmera; antes ela cobria a tela quando um jogador corria na frente do outro e a câmera subia. `resetGame` define `state` antes de `snapCamera()` (senão o R depois da revelação posicionava a câmera como na revelação).
-- `debugSkip` e o atalho de emergência também pulam as pistas e o bônus. Os testes cobrem as duas novidades e cada constante
+- `debugSkip` e o atalho de emergência também pulam as pistas, o bônus e a colocação das chaves (`ovoSkip`). Os testes cobrem as duas novidades e cada constante
   desligada (`jogoComChaves` em `tests/simulate.mjs`).
 
 A festa é no **domingo, 27/12/2026**. Produção: https://easteregg.datrym.com; homologação: https://hmg-easteregg.datrym.com
@@ -99,6 +100,7 @@ window.__game = {
   scene,     // THREE.Scene
   camera,    // THREE.Camera
   pistas, lanes, LANE,   // pistas em tela dividida (estado, pistas de cada jogador, medidas)
+  ovo,                   // três chaves e ovo dourado (fases a-d, `keys`, `egg`, `hud`)
   bonus, BON,            // fase bônus da Sofia (estado e parâmetros; `bonus.s` é a Sofia, `bonus.hz` os obstáculos, `bonus.notes` as notas)
   musica: MUS,           // estado da trilha gerada da fase da Sofia
   keys, update, frame, renderFrame,   // entrada, passo fixo, quadro e desenho (já usados pelos testes)

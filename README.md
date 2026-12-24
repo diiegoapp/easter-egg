@@ -5,7 +5,7 @@ uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é 
 
 ## O fluxo do jogo
 
-Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Três novidades entram no meio:
+Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Quatro novidades entram no meio:
 
 1. **Pistas em tela dividida** (depois da fase 2, quando a letra E é revelada): Papai (pista da tecnologia: bugs, cabos
    e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista das **viagens**: carimbos de passaporte e placas
@@ -27,7 +27,14 @@ Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Três novidades entram
    116 bpm; nenhum arquivo de áudio nem música de artista) e para quando a fase acaba. Os dados dela ficam em `SOFIA`
    (nome, idade, gosto, cabelo, roupa) no topo de `src/main.js`; hoje só o tema de vôlei e música está desenhado
    (o número da camisa vem da idade, que também define o ritmo; 11 anos: 5,6 m/s).
-3. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
+3. **Três chaves e o ovo dourado** (`CHAVES_LIGADAS`): a abertura da partida diz "Jogadores prontos? Três chaves abrem o ovo dourado." e três espaços de
+   chave (Papai, Mamãe, Sofia) aparecem no canto da tela. **Papai e Mamãe ganham a chave no fim da pista de cada um** (a chave espera girando
+   no círculo de chegada; cobre para o Papai, prata para a Mamãe) e a **Sofia ganha a dela no fim da fase dela**. O bloco final é um **ovo dourado**
+   (sem azul nem rosa até a revelação). Quando a fase da Sofia acaba a câmera vai ao ovo: (a) "Sofia, coloque sua chave!", ela aperta **✕** em qualquer
+   controle; (b) "Devolva o controle ao papai e à mamãe"; (c) Papai e Mamãe apertam **✕**, cada um no seu controle, para colocar as chaves deles;
+   (d) os dois quebram o selo como sempre (pulo junto + segurar **○**), o ovo racha, abre e sai o O ou o A. Em (a) e (c), se ninguém apertar em 15 s
+   a chave entra sozinha. A Sofia fica perto dos pais durante a revelação. Sem o bônus (`BONUS_LIGADO = false`) a chave dela é entregue sozinha e a etapa (a) não existe.
+4. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
    o nome do bebê entra como o maior elemento da tela, com "Papai e Mamãe, vocês conseguiram!" numa linha só dela,
    centralizada logo abaixo do nome; mais uns 6 s e o letreiro sobe e encolhe (no topo o nome também
    é maior que o sexo). Um nome de 24 letras sempre cabe na largura da tela. Vale também no build offline.
@@ -37,7 +44,7 @@ visão da câmera (acontecia quando um jogador corria na frente do outro e a câ
 e os jogadores, nem depois de reiniciar com **R** (`placaGuard` em `src/main.js`).
 
 **Para desligar** qualquer uma e voltar ao fluxo anterior, mude a constante no topo de `src/main.js` (logo depois de
-`ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas) e/ou `BONUS_LIGADO = false` (sem o bônus). Com a
+`ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas), `BONUS_LIGADO = false` (sem o bônus) e/ou `CHAVES_LIGADAS = false` (sem as chaves e o ovo: volta o cubo do bloco final). Com a
 constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD, em 24/12/2026, com a máquina de desenvolvimento
 ocupada: o jogo normal fica em ~40 fps em 1366x768 e ~39 em 1920x1080, igual à versão anterior; as sombras usam um mapa
 menor enquanto as telas estão divididas). A fase da Sofia (uma câmera só) mede ~50-60 fps em 1366x768 e ~44-54 fps em 1920x1080.
@@ -144,7 +151,7 @@ com aprovação explícita (detalhes no CLAUDE.md).
 - **Atalho de emergência (jogo real):** segurar **Shift esquerdo + N por 2 segundos** pula a fase atual, sem aviso na
   tela. Não vale no bloco final nem na revelação. Para repetir, solte as teclas e segure de novo.
 - No `npm run dev`, o console do navegador tem `window.__game` (jogadores, blocos, fase atual, etc., além de `pistas`, `lanes`,
-  `LANE`, `bonus`, `BON` e `renderFrame` das novidades). `__game.skip()` e a tecla N do ensaio também pulam as pistas e o bônus.
+  `LANE`, `bonus`, `BON`, `ovo` e `renderFrame` das novidades). `__game.skip()` e a tecla N do ensaio também pulam as pistas, o bônus e a colocação das chaves.
   Exemplos: `__game.players[0].x = 0`, `__game.skip()`.
 - Constantes de física e dificuldade ficam no topo de `src/main.js`: `GRAV`, `JUMP`, `SPEED`, `LEASH`,
   e `ZS` (início de cada fase). A sequência da fase 5 é `genSeq(5)`.

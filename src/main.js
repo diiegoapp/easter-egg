@@ -56,6 +56,7 @@ const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
 // Novidades: cada uma tem uma chave. Trocando para false o jogo volta à versão anterior, sem mexer em mais nada.
 const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
 const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
+const CHAVES_LIGADAS = true;   // três chaves (Papai, Mamãe, Sofia) abrem o ovo dourado, que substitui o último bloco
 // Dados da Sofia (11 anos): gosta de vôlei e música; rabo de cavalo; uniforme de vôlei com joelheiras e fone no pescoço.
 // (Só esse tema está desenhado; o número da camisa vem da idade, que também ajusta o ritmo: até 7 anos mais devagar, 11 é o normal.)
 const SOFIA = { nome: 'Sofia', idade: 11, gosta: 'vôlei e música', cabelo: 'rabo de cavalo', roupa: 'uniforme de vôlei, joelheiras e fone no pescoço' };
@@ -479,6 +480,8 @@ const sfx = {
   open: () => { tone(220, .5, 'sawtooth', .05, 440); tone(330, .5, 'square', .04, 660, .2); },
   boom: () => { noise(.7, .22); tone(70, .6, 'sine', .3, 30); },
   pop: () => { noise(.12, .2); tone(520, .09, 'square', .05, 1300); },
+  chave: () => { tone(1047, .09, 'triangle', .08); tone(1568, .16, 'triangle', .07, null, .07); tone(2093, .22, 'sine', .04, null, .13); },
+  chaveDentro: () => { tone(220, .1, 'square', .06, 330); tone(1319, .25, 'triangle', .07, null, .1); noise(.06, .12); },
   nota: n => { const f = [784, 880, 988, 1175, 1319][n % 5]; tone(f, .09, 'triangle', .07); tone(f * 2, .16, 'sine', .04, null, .05); },
   spike: () => { noise(.1, .24); tone(900, .14, 'sawtooth', .06, 180); }
 };
@@ -725,7 +728,7 @@ function resetGame(next) {
   state = next;                                         // o estado novo vale antes de posicionar a câmera (com o estado velho, o R depois da revelação posicionava a câmera como na revelação)
   buildSlots();
   snapCamera(); placaA = 1;
-  if (next === 'countdown') { cdT = 3; lastN = 4; }
+  if (next === 'countdown') { cdT = 3; lastN = 4; abertura(); }
 }
 function respawn(p, i) {
   const s = p.safe;
@@ -738,7 +741,7 @@ function hitBlock(pi, bi) {
   const b = blocks[bi];
   b.bump = 0.28;
   if (state !== 'play' || b.revealed) { sfx.bump(); return; }
-  if (bi !== cur || !b.active) { sfx.bump(); say(bi === cur ? 'Esse bloco ainda está travado. Resolvam o desafio!' : 'Calma! Ainda não é o bloco da vez.', 2.4); return; }
+  if (bi !== cur || !b.active) { sfx.bump(); say(bi === cur ? (bi === 5 && CHAVES_LIGADAS ? 'O ovo ainda está trancado: faltam as chaves!' : 'Esse bloco ainda está travado. Resolvam o desafio!') : 'Calma! Ainda não é o bloco da vez.', 2.4); return; }
   if (bi < 5) {
     if (b.owner !== pi) { sfx.wrong(); say('É a vez de ' + NAMES[b.owner] + '!', 2.4); return; }
     revealLetter(b);
@@ -760,6 +763,7 @@ function revealLetter(b) {
   cur++; say('', 0); buildSlots(b.i);
   if (PISTAS_LIGADAS && b.i === 1 && !pistas.done) { pistas.pending = true; pistas.t = 2.6; }   // letra E: vêm as pistas em tela dividida
   if (BONUS_LIGADO && b.i === 4 && !bonus.done) { bonus.pending = true; bonus.t = 2.4; }          // última letra: vem a fase da irmã mais velha
+  else if (CHAVES_LIGADAS && b.i === 4 && !ovo.done) { ovo.pending = true; ovo.wait = 2.4; }     // sem a fase da Sofia: direto para as chaves no ovo
 }
 
 /* ---- movimento do jogador ---- */
@@ -790,7 +794,7 @@ function resolveY(p, i) {
 
 function stepPlayer(p, i, dt) {
   const inp = readInput(p), jp = inp.jump && !p.pj, hp = inp.hold && !p.ph;
-  p.pj = inp.jump; p.ph = inp.hold; p.inp = inp; p.px = p.x; p.pz = p.z;
+  p.pj = inp.jump; p.ph = inp.hold; p.inp = inp; p.jedge = jp; p.px = p.x; p.pz = p.z;
   const frozen = state === 'reveal' || state === 'secret' || controlesParados();
   let mx = frozen ? 0 : inp.ax, mz = frozen ? 0 : inp.ay;
   const stunned = p.stun > 0;
@@ -910,8 +914,8 @@ function stageLogic(dt) {
   updateSweepers(dt);
   updateSimon(dt);
   /* blocos ativos */
-  const cond = [stage1.open, true, true, true, simon.state === 'done', !BONUS_LIGADO || bonus.done];
-  const livre = !pistas.on && !bonus.on;        // durante as pistas e o bônus nenhum bloco do mundo fica ativo
+  const cond = [stage1.open, true, true, true, simon.state === 'done', (!BONUS_LIGADO || bonus.done) && (!CHAVES_LIGADAS || ovo.done)];
+  const livre = !pistas.on && !bonus.on && !ovo.on && !ovo.pending;        // durante as pistas, o bônus e a colocação das chaves nenhum bloco do mundo fica ativo
   blocks.forEach(b => { b.active = livre && !b.revealed && b.i === cur && cond[b.i] && state === 'play'; });
   /* final */
   const b5 = blocks[5];
@@ -945,6 +949,7 @@ function revealUpdate(dt) {
       const hexA = SECRET === 'o' ? ['#cfeaff', '#4aa3ff', '#ffffff', '#1b4f8a'] : ['#ffe0ee', '#ff7eb6', '#ffffff', '#8f2a58'];
       b.mesh.material = blockMats(faceTex(SECRET === 'o' ? 'O' : 'A', hexA[0], hexA[1], hexA[2], hexA[3]), '#000000');
       b.marker.visible = false; sfx.boom(); sfx.fanfare();
+      if (CHAVES_LIGADAS) { b.mesh.visible = true; for (let j = 0; j < 70; j++) { const a = Math.random() * 6.283, e = Math.random() * 3.14 - 1.57, sp = 3 + Math.random() * 6; emit(b.x, b.y, b.z, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 3, Math.sin(a) * Math.cos(e) * sp, ['#ffd23f', '#fff3b8', '#d9980b'][j % 3], 0.5 + Math.random() * 0.5, 1.2 + Math.random(), 8); } }   // cascas douradas do ovo
       confetti(b.x, b.y + 1, b.z, 320, 7); confetti(b.x, b.y, b.z, 200, 10); firework(b.x, b.y + 6, b.z);
       // 1º tempo: "É um menino!" / "É uma menina!" grande; uns 3 s depois ele encolhe e o nome entra como o maior elemento da tela
       const bn = $('banner'); bn.style.setProperty('--res', resultHex());
@@ -976,7 +981,7 @@ function update(dt) {
   emergencySkip(dt);
   for (const p of players) if (p.src && p.src.type === 'pad' && !getPad(p.src.index)) p.src = null;
   if (players.some(p => !p.src)) tryAssignPads();
-  if (state === 'lobby' && players.every(p => p.src)) { state = 'countdown'; cdT = 3; lastN = 4; }
+  if (state === 'lobby' && players.every(p => p.src)) { state = 'countdown'; cdT = 3; lastN = 4; abertura(); }
   if (state === 'countdown') {
     if (!players.every(p => p.src)) state = 'lobby';
     else {
@@ -989,13 +994,14 @@ function update(dt) {
   updateMovers(dt);
   players.forEach((p, i) => stepPlayer(p, i, dt));
   if (!pistas.on) leash();            // nas pistas cada um corre sozinho, longe do outro
-  if (state === 'play') { playT += dt; stageLogic(dt); pistasUpdate(dt); bonusUpdate(dt); }
+  if (state === 'play') { playT += dt; stageLogic(dt); pistasUpdate(dt); bonusUpdate(dt); ovoUpdate(dt); }
   else {
     plates.forEach(pl => { pl.pressed = false; });
     updateSweepers(dt); updateSimon(dt);
     blocks.forEach(b => { b.active = false; });
     if (state === 'reveal') revealUpdate(dt);
   }
+  ovoSofiaStep(dt);
   if (goT > 0) goT -= dt;
   if (msg.t > 0) msg.t -= dt;
   if (avisoT > 0) { avisoT -= dt; if (avisoT <= 0) $('aviso').classList.remove('on'); }
@@ -1008,7 +1014,7 @@ function update(dt) {
 let skipHold = 0, skipLock = false;
 function emergencySkip(dt) {
   if (!(keys.has('ShiftLeft') && keys.has('KeyN'))) { skipHold = 0; skipLock = false; return; }
-  const novidade = pistas.pending || pistas.on || bonus.pending || bonus.on;   // as pistas e o bônus também podem ser puladas
+  const novidade = pistas.pending || pistas.on || bonus.pending || bonus.on || ovo.pending || ovo.on;   // as pistas e o bônus também podem ser puladas
   if (REHEARSAL || skipLock || state !== 'play' || (cur > 4 && !novidade)) { skipHold = 0; return; }
   skipHold += dt;
   if (skipHold >= 2) { skipHold = 0; skipLock = true; debugSkip(); }   // só repete depois de soltar as teclas
@@ -1016,6 +1022,7 @@ function emergencySkip(dt) {
 function debugSkip() {           // pula a fase atual (ensaio: tecla N; jogo real: atalho de emergência)
   if (pistas.pending || pistas.on) { pistasSkip(); return; }
   if (bonus.pending || bonus.on) { bonusSkip(); return; }
+  if (ovo.pending || ovo.on) { ovoSkip(); return; }
   if (cur > 4) return;
   const b = blocks[cur];
   { stage1.open = true; stage1.anim = 1; world.gate.off = true; world.gate.y = -2.5; world.gate.top = -0.5; world.gate.mesh.position.y = -2.5; }
@@ -1057,7 +1064,7 @@ const pistas = { pending: false, on: false, done: false, ph: 'off', t: 0, k: 1, 
 const camL = new THREE.PerspectiveCamera(50, 1, 0.1, 500), camR = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
 const laneCams = [camL, camR], lcP = [new THREE.Vector3(), new THREE.Vector3()], lcL = [new THREE.Vector3(), new THREE.Vector3()];
 const canHit = p => pistas.ph === 'run' && p.invul <= 0 && p.stun <= 0;
-function controlesParados() { return (pistas.on && pistas.ph === 'enter') || bonus.on; }
+function controlesParados() { return (pistas.on && pistas.ph === 'enter') || bonus.on || ovo.on; }
 
 function laneHurt(p, nx, nz, heavy) {
   let l = Math.hypot(nx, nz); if (l < 0.01) { nx = 0; nz = 1; l = 1; }
@@ -1475,7 +1482,7 @@ function lanesUpdate(dt) {
     for (let s = LANE.n - 1; s > L.cp; s--) if (p.z < L.cps[s]) {            // passou de um arco: esse é o novo ponto de retorno
       L.cp = s; p.safe = { x: L.x0, y: 0, z: L.cps[s] - 2 }; sparkle(p.x, p.y + 1.5, p.z, 10); sfx.pip(); say('Ponto de retorno salvo!', 1.6); break;
     }
-    if (!L.arrived && p.ground && p.z < LANE.zEnd - 1) { L.arrived = true; sfx.letter(1); sparkle(p.x, p.y + 1.5, p.z, 30); }
+    if (!L.arrived && p.ground && p.z < LANE.zEnd - 1) { L.arrived = true; sfx.letter(1); sparkle(p.x, p.y + 1.5, p.z, 30); if (CHAVES_LIGADAS) darChave(L.i); }
     L.helping = L.arrived && !o.arrived && !!p.ground && Math.hypot(p.x - L.x0, p.z - LANE.finZ) < 2.7 && !!p.inp.hold;
   });
 }
@@ -1545,7 +1552,7 @@ function pistasHint() {
 function uiPistas() {
   const on = pistas.on && pistas.k < 0.03;
   $('split').classList.toggle('on', on);
-  $('aviso').classList.toggle('mini', pistas.on); $('keys').classList.toggle('oculto', pistas.on);   // aviso menor e sem a dica de tela cheia enquanto a tela está dividida
+  $('aviso').classList.toggle('mini', pistas.on || ovo.on || (ovo.done && state === 'play')); $('keys').classList.toggle('oculto', pistas.on);   // aviso menor e sem a dica de tela cheia enquanto a tela está dividida
   if (!on) return;
   [0, 1].forEach(i => {
     const L = lanes[i], o = lanes[1 - i], s = i ? 'R' : 'L';
@@ -1871,7 +1878,7 @@ function sofiaFinale() {
   const X0 = BON.x0, pal = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.2, 40), lam('#2f7fd6'));
   pal.position.set(X0, 0.1, BON.zb + 1); pal.receiveShadow = true; scene.add(pal);
   const anel = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.22, 8, 48), lam('#ffffff')); anel.rotation.x = Math.PI / 2; anel.position.set(X0, 0.2, BON.zb + 1); scene.add(anel);
-  const blk = new THREE.Mesh(new THREE.BoxGeometry(BS, BS, BS), blockMats(TEX.locked, '#000000'));
+  const blk = CHAVES_LIGADAS ? new THREE.Mesh(eggGeo(EGG_Y0, EGG_Y1, 26), eggMat()) : new THREE.Mesh(new THREE.BoxGeometry(BS, BS, BS), blockMats(TEX.locked, '#000000'));
   blk.scale.set(1.8, 1.8, 1.8); blk.position.set(X0, 0.2 + BS * 0.9, BON.zb); blk.castShadow = true; scene.add(blk); bonus.blk = blk;
   for (let k = 0; k < BON.n; k++) {
     const g = new THREE.Group(), col = BCOL[k % BCOL.length];
@@ -1931,7 +1938,7 @@ function bonusStart() {
   bonus.prev = {}; sofiaInput();                        // anota o que já está apertado, para não pular nem estourar sem querer
   Object.assign(sof, { x: BON.x0, y: 0, z: 1.5, vx: 0, vy: 0, vz: 0, ground: true, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, face: Math.PI, anim: 0, wob: 0, hop: 0 });
   bonus.hz.forEach(h => h.reset());
-  if (bonus.blk) { bonus.blk.material = blockMats(TEX.locked, '#000000'); bonus.blk.position.y = 0.2 + BS * 0.9; }
+  blkEstado(false); if (bonus.blk) bonus.blk.position.y = 0.2 + BS * 0.9;
   const zp = blocks[5].z + 4.5;                         // quando voltarem, os dois já estão perto do último bloco
   players.forEach((p, i) => { p.x = i ? 3 : -3; p.z = zp; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0; p.safe = { x: p.x, y: 0, z: zp }; });
   snapCamera(); flash = 0.6; sfx.open(); aviso('Agora é a vez da ' + SOFIA.nome + ', a irmã mais velha!', 3.4);
@@ -1954,8 +1961,8 @@ function burstBalloon(k) {
   sfx.pop(); rumbleAll(0.3, 0.6, 110);
   if (bonus.bursts >= BON.n) {
     bonus.fin = true; bonus.endT = 2.0; sfx.open(); sfx.fanfare();
-    if (bonus.blk) { bonus.blk.material = blockMats(TEX.active, '#3a2a00'); sparkle(bonus.blk.position.x, bonus.blk.position.y, bonus.blk.position.z, 50); }
-    aviso('O último bloco foi liberado!', 2.4);
+    blkEstado(true); if (bonus.blk) sparkle(bonus.blk.position.x, bonus.blk.position.y, bonus.blk.position.z, 50);
+    if (CHAVES_LIGADAS) darChave(2, 'A Sofia ganhou a chave!'); else aviso('O último bloco foi liberado!', 2.4);
   }
 }
 function bonusFinish() {
@@ -1964,10 +1971,11 @@ function bonusFinish() {
   bonus.balls.forEach(q => { q.on = false; q.m.visible = false; });
   if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
   musicStop(); snapCamera(); flash = 0.7; sfx.fanfare();
+  if (CHAVES_LIGADAS) { ovoStart(); return; }                                   // com as chaves: a câmera vai ao ovo
   say('Papai e Mamãe voltaram! Agora o último bloco!', 3);
 }
 function bonusSkip() {                                   // ensaio (N) e atalho de emergência
-  if (bonus.pending) { bonus.pending = false; bonus.done = true; return; }
+  if (bonus.pending) { bonus.pending = false; bonus.done = true; if (CHAVES_LIGADAS) ovoStart(); return; }
   if (bonus.on) bonusFinish();
 }
 function coletaNotas() {                                 // tocou numa nota (na altura do corpo): coleta; é só um bônus, ninguém perde por não pegar
@@ -2031,7 +2039,7 @@ function bonusUpdate(dt) {
   sofiaStep(dt);
 }
 function bonusHint() {
-  if (bonus.fin) return 'O último bloco foi liberado!';
+  if (bonus.fin) return CHAVES_LIGADAS ? 'Os balões estouraram! A Sofia ganhou a chave dourada.' : 'O último bloco foi liberado!';
   if (bonus.ph === 'walk') return 'Chegou! Agora é só dar as cortadas nos balões.';
   if (bonus.ph === 'pop') return SOFIA.nome + ': aperte ✕ para dar uma cortada e estourar os balões! (' + bonus.popped + '/' + BON.n + ')';
   if (bonus.auto) return SOFIA.nome + ' segue sozinha! Mexa o analógico para assumir.';
@@ -2039,12 +2047,12 @@ function bonusHint() {
 }
 function bonusFrame(dt) {                                // Sofia, palco, luzes, notas e balões (só desenho; a lógica está em bonusUpdate)
   const c = bonus.char; if (!c) return;
-  const s = sof, g = c.g, on = bonus.on, beat = musicBeat(), kick = Math.pow(1 - (beat % 1), 4);
-  g.visible = on && !(s.invul > 0 && Math.floor(T * 14) % 2); c.ring.visible = on;
-  if (on) {
+  const s = sof, g = c.g, on = bonus.on, beat = musicBeat(), kick = Math.pow(1 - (beat % 1), 4), vis = on || ovo.sofia;
+  g.visible = vis && !(s.invul > 0 && Math.floor(T * 14) % 2); c.ring.visible = on;
+  if (vis) {
     g.position.set(s.x, s.y, s.z);
     const sp = Math.hypot(s.vx, s.vz);
-    if (bonus.ph === 'pop' || bonus.fin) { let d = Math.PI - g.rotation.y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.rotation.y += d * Math.min(1, 8 * dt); }
+    if (bonus.ph === 'pop' || bonus.fin || (ovo.sofia && Math.hypot(s.vx, s.vz) < 0.8)) { let d = Math.PI - g.rotation.y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.rotation.y += d * Math.min(1, 8 * dt); }
     else if (sp > 0.8 && s.stun <= 0) {
       const ty = Math.atan2(s.vx, s.vz); let d = ty - g.rotation.y;
       while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -2062,6 +2070,7 @@ function bonusFrame(dt) {                                // Sofia, palco, luzes,
     g.scale.set(k * (1 - st * 0.6), k * (1 + st), k * (1 - st * 0.6));
     g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                  // balança ao bater num obstáculo
     g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
+    if (ovo.sofia) ovoPoseSofia(c, s, dt);
     c.ring.position.set(s.x, 0.04, s.z); const rk = clamp(1 - s.y * 0.08, 0.55, 1); c.ring.scale.set(rk, rk, rk);
   }
   const sh = bonus.show;
@@ -2092,6 +2101,240 @@ function uiSofia() {
   if (on) { $('sprogf').style.width = Math.round(bonus.prog * 100) + '%'; setText($('snotas'), '♪ ' + bonus.got + '/' + bonus.notes.length); }
 }
 
+/* ---------- 3) TRÊS CHAVES E O OVO DOURADO (CHAVES_LIGADAS) ----------
+   "Jogadores prontos? Três chaves abrem o ovo dourado." O Papai ganha a chave no fim da pista dele, a Mamãe no fim da dela e a Sofia
+   no fim da fase dela. O ovo dourado ocupa o lugar do último bloco (mesma colisão e mesma mecânica de quebra do selo).
+   Ordem no ovo: (a) a câmera vai ao ovo e a Sofia aperta ✕ (qualquer controle) para colocar a chave dela; (b) "Devolva o controle ao papai
+   e à mamãe"; (c) o Papai e a Mamãe apertam ✕, cada um no seu controle; (d) os dois quebram o selo como antes (pulo juntos + segurar ○),
+   o ovo racha e sai o O ou o A. Em (a) e (c), sem ninguém apertar por 15 s a chave entra sozinha.
+   Antes da revelação não há azul nem rosa no ovo nem nas chaves: ouro (Sofia), cobre (Papai) e prata (Mamãe). */
+const OVO_T = 15;                                                      // segundos sem apertar: a chave entra sozinha
+const ABERTURA = 'Jogadores prontos? Três chaves abrem o ovo dourado.';
+const CHAVE_COR = ['#ff9a3c', '#f4f1e4', '#ffd23f'];                  // cobre (Papai), prata (Mamãe) e ouro (Sofia)
+const CHAVE_NOME = ['PAPAI', 'MAMÃE', 'SOFIA'];
+const EGG_Y0 = -0.8, EGG_Y1 = 1.1, EGG_CUT = 0.15;                      // o ovo vai de EGG_Y0 a EGG_Y1 (relativo ao centro do bloco); racha em EGG_CUT
+const EGG_HOLES = [[-0.42, -0.3], [0.42, -0.3], [0, 0.42]];            // onde entram as chaves do Papai, da Mamãe e da Sofia (x, y na frente do ovo)
+const ovo = { pending: false, wait: 0, on: false, ph: 'off', t: 0, avisado: false, done: false, keys: [], egg: null, lane: [], sofia: false, tx: 0, tz: 0, nSeg: 0, hud: null };
+const chEls = []; ovo.hud = chEls;
+(function mkChaves() {
+  const box = $('chaves'); if (!box || !CHAVES_LIGADAS) return;
+  for (let i = 0; i < 3; i++) {
+    const d = document.createElement('div'); d.className = 'ch';
+    d.innerHTML = '<svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="9" cy="13" r="7"/><path d="M16 13h25M33 13v8M39 13v6"/></svg><b>' + CHAVE_NOME[i] + '</b>';
+    if (d.style && d.style.setProperty) d.style.setProperty('--c', CHAVE_COR[i]);
+    box.appendChild(d); chEls.push(d);
+  }
+})();
+function buildChaves(pop) {
+  if (!CHAVES_LIGADAS) return;
+  chEls.forEach((el, i) => {
+    const k = ovo.keys[i], tem = !!(k && k.have), dentro = !!(k && k.inside);
+    el.className = 'ch' + (tem ? ' on' : '') + (dentro ? ' in' : '') + (pop === i ? ' pop' : '');
+  });
+}
+function eggPts(a, b, n) {                                              // perfil do ovo: mais largo embaixo, mais fino em cima
+  const pts = [];
+  for (let k = 0; k <= n; k++) {
+    const y = a + (b - a) * k / n, u = ((y - EGG_Y0) / (EGG_Y1 - EGG_Y0)) * 2 - 1;
+    pts.push(new THREE.Vector2(Math.max(0.0001, 0.78 * Math.sqrt(Math.max(0, 1 - u * u)) * (1 - 0.18 * u)), y));
+  }
+  return pts;
+}
+const eggR = y => { const u = ((y - EGG_Y0) / (EGG_Y1 - EGG_Y0)) * 2 - 1; return 0.78 * Math.sqrt(Math.max(0, 1 - u * u)) * (1 - 0.18 * u); };
+function eggGeo(a, b, n) {
+  const ge = new THREE.LatheGeometry(eggPts(a, b, n), 40), pos = ge.attributes.position, uv = ge.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) - EGG_Y0) / (EGG_Y1 - EGG_Y0));      // a textura continua certinha entre as duas metades
+  return ge;
+}
+let EGG_TEX = null;
+function eggTex() {                                                    // ouro com faixas, losangos e pontinhos (arte própria; só tons de ouro e creme)
+  if (EGG_TEX) return EGG_TEX;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d'), W = c.width, H = c.height, N = 8, P = W / N;
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#fff3b8'); gr.addColorStop(0.5, '#ffd23f'); gr.addColorStop(1, '#d9980b');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const faixa = (v, h, cor) => { g.fillStyle = cor; g.fillRect(0, (1 - v) * H - h / 2, W, h); };
+  faixa(0.8, 20, '#c58a0a'); faixa(0.8, 6, '#fff3b8'); faixa(0.2, 20, '#c58a0a'); faixa(0.2, 6, '#fff3b8');
+  for (let i = 0; i < N; i++) {
+    const x = (i + 0.5) * P;
+    g.fillStyle = '#a56d00'; g.beginPath(); g.moveTo(x, (1 - 0.7) * H - 24); g.lineTo(x + 20, (1 - 0.7) * H); g.lineTo(x, (1 - 0.7) * H + 24); g.lineTo(x - 20, (1 - 0.7) * H); g.closePath(); g.fill();
+    g.fillStyle = '#fff3b8'; g.beginPath(); g.arc(x, (1 - 0.7) * H, 5, 0, 7); g.fill();
+    g.fillStyle = '#a56d00'; g.beginPath(); g.moveTo(x - 20, (1 - 0.3) * H - 8); g.lineTo(x, (1 - 0.3) * H + 22); g.lineTo(x + 20, (1 - 0.3) * H - 8); g.closePath(); g.fill();
+    g.fillStyle = '#fffbe6'; g.beginPath(); g.arc(x + P / 2, (1 - 0.88) * H, 4, 0, 7); g.arc(x + P / 2, (1 - 0.12) * H, 4, 0, 7); g.fill();
+  }
+  EGG_TEX = new THREE.CanvasTexture(c); EGG_TEX.anisotropy = MAXANI; return EGG_TEX;
+}
+const eggMat = () => new THREE.MeshLambertMaterial({ map: eggTex(), emissive: new THREE.Color(0x2a1c00), side: THREE.DoubleSide });
+function chaveObj(cor) {                                               // chave: argola, haste e dentes (a argola fica para cima; a ponta aponta para baixo)
+  const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
+  const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(cor), emissive: new THREE.Color(cor).multiplyScalar(0.4) }), parts = [];
+  parts.push(new THREE.TorusGeometry(0.17, 0.055, 8, 20).translate(0, 0.34, 0));
+  parts.push(new THREE.BoxGeometry(0.075, 0.62, 0.075).translate(0, -0.02, 0));
+  parts.push(new THREE.BoxGeometry(0.2, 0.07, 0.07).translate(0.1, -0.24, 0), new THREE.BoxGeometry(0.15, 0.07, 0.07).translate(0.075, -0.1, 0));
+  const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(parts), m); parts.forEach(q => q.dispose());
+  mesh.castShadow = true; spin.add(mesh); g.visible = false; scene.add(g);
+  const og = [new THREE.TorusGeometry(0.17, 0.095, 6, 20).translate(0, 0.34, 0), new THREE.BoxGeometry(0.15, 0.7, 0.15).translate(0, -0.02, 0), new THREE.BoxGeometry(0.28, 0.15, 0.15).translate(0.1, -0.24, 0), new THREE.BoxGeometry(0.23, 0.15, 0.15).translate(0.075, -0.1, 0)];
+  const rim = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(og), new THREE.MeshBasicMaterial({ color: 0x2a2010, side: THREE.BackSide })); og.forEach(q => q.dispose()); spin.add(rim);   // contorno escuro: a chave prata aparece até no piso branco
+  return { g, spin, mat: m };
+}
+function buildOvo() {
+  if (!CHAVES_LIGADAS) return;
+  const b5 = blocks[5], g = new THREE.Group(), mat = eggMat();
+  g.position.set(b5.x, b5.y, b5.z); scene.add(g);
+  const lower = new THREE.Mesh(eggGeo(EGG_Y0, EGG_CUT, 12), mat), upper = new THREE.Mesh(eggGeo(EGG_CUT, EGG_Y1, 14), mat);
+  lower.castShadow = upper.castShadow = true; g.add(lower, upper);
+  const N = 20, geos = [], dm = new THREE.Object3D(), pt = i => { const a = i * Math.PI * 2 / N, y = EGG_CUT + (i % 2 ? 0.11 : -0.11), r = eggR(y) + 0.015; return new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r); };
+  for (let i = 0; i < N; i++) {                                         // a rachadura em zigue-zague em volta do ovo (cresce enquanto carrega)
+    const A = pt(i), B = pt(i + 1), ge = new THREE.BoxGeometry(0.06, 0.06, A.distanceTo(B) + 0.03);
+    dm.position.copy(A).add(B).multiplyScalar(0.5); dm.lookAt(B.x, B.y, B.z); dm.updateMatrix(); ge.applyMatrix4(dm.matrix); geos.push(ge);
+  }
+  const crack = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(geos), new THREE.MeshBasicMaterial({ color: 0xfffbe0, fog: false })); geos.forEach(q => q.dispose());
+  crack.visible = false; g.add(crack); ovo.nSeg = N;
+  const holes = EGG_HOLES.map(([x, y], k) => {                          // três fechaduras na frente: acendem com a cor da chave
+    const z = Math.sqrt(Math.max(0, eggR(y) ** 2 - x * x)) + 0.015, grp = new THREE.Group(), n = new THREE.Vector3(x, 0.2 * (y - EGG_CUT), z).normalize();
+    const ringM = new THREE.MeshBasicMaterial({ color: 0x6b5320, fog: false });
+    grp.add(new THREE.Mesh(new THREE.CircleGeometry(0.14, 20), new THREE.MeshBasicMaterial({ color: 0x1a1100, fog: false })), new THREE.Mesh(new THREE.RingGeometry(0.14, 0.2, 24), ringM));
+    grp.children[1].position.z = 0.004; grp.position.set(x, y, z); grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); g.add(grp);
+    return { grp, ringM, pos: new THREE.Vector3(x, y, z) };
+  });
+  ovo.egg = { g, lower, upper, crack, mat, holes };
+  b5.mesh.visible = false;                                              // o ovo substitui o último bloco (o bloco com O/A só aparece quando o ovo racha)
+  ovo.keys = [0, 1, 2].map(i => ({ have: false, inside: false, u: -1, coleta: 0, ...chaveObj(CHAVE_COR[i]), from: new THREE.Vector3(), to: new THREE.Vector3() }));
+  [0, 1].forEach(i => {                                                 // a chave que espera no fim de cada pista
+    const o = chaveObj(CHAVE_COR[i]); o.g.scale.setScalar(2.2); o.g.visible = PISTAS_LIGADAS;
+    const x0 = LANE.x0[i]; o.g.position.set(x0, 2.1, LANE.finZ + 6);
+    const halo = new THREE.Mesh(new THREE.CircleGeometry(1.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.45, depthWrite: false, fog: false })); halo.rotation.x = -Math.PI / 2; halo.position.set(x0, 0.06, LANE.finZ + 6); scene.add(halo);
+    ovo.lane.push({ o, halo });
+  });
+  buildChaves();
+}
+function ovoHolePos(i, out) { const E1 = ovo.egg; return out.copy(E1.holes[i].pos).add(E1.g.position); }
+function darChave(i, txt) {                                             // a chave é de quem chegou ao fim da pista (ou terminou a fase)
+  const k = ovo.keys[i]; if (!k || k.have) return;
+  k.have = true; k.coleta = 0.9; buildChaves(i);
+  sfx.chave(); rumble(players[i === 2 ? 0 : i], 0.4, 0.6, 200);
+  if (i === 2 && bonus.blk) sparkle(bonus.blk.position.x, bonus.blk.position.y + 2.6, bonus.blk.position.z, 18); else if (i < 2) sparkle(players[i].x, players[i].y + 1.6, players[i].z, 18);
+  aviso(txt || NAMES[i] + ' ganhou a chave!', 2.4);
+}
+function ovoInsert(i) {                                                 // a chave voa da mão até a fechadura do ovo
+  const k = ovo.keys[i]; if (k.u >= 0 || k.inside) return;
+  const s = i === 2 ? sof : players[i];
+  k.have = true; k.u = 0; k.from.set(s.x, s.y + 1.5, s.z); ovoHolePos(i, k.to);
+  k.g.visible = true; k.g.position.copy(k.from); sfx.chave(); buildChaves(i);
+}
+function ovoDentro(i) {
+  const k = ovo.keys[i]; k.inside = true; k.u = 1; buildChaves(i);
+  sfx.chaveDentro(); shake = Math.max(shake, 2.5); rumbleAll(0.3, 0.5, 140);
+  const p = ovoHolePos(i, bV1); sparkle(p.x, p.y, p.z + 0.2, 16);
+}
+function ovoStart() {
+  ovo.pending = false; ovo.on = true; ovo.t = 0; ovo.done = false;
+  const b5 = blocks[5], zp = b5.z + 4.5;
+  players.forEach((p, i) => { p.x = i ? 3.4 : -3.4; p.z = zp; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0; p.flat = 0; p.safe = { x: p.x, y: 0, z: zp }; });
+  [0, 1].forEach(i => { if (!ovo.keys[i].have) { ovo.keys[i].have = true; buildChaves(); } });     // sem pistas, a chave vem direto
+  const temSofia = BONUS_LIGADO && !!bonus.char;
+  if (temSofia) {
+    Object.assign(sof, { x: 0, y: 0, z: zp - 0.6, vx: 0, vy: 0, vz: 0, ground: true, stun: 0, invul: 0, wob: 0, hop: 0 }); ovo.tx = 0; ovo.tz = zp - 0.6; ovo.sofia = true;
+    bonus.prev = {}; sofiaInput();                                      // anota o que já está apertado, para não colocar a chave sem querer
+    ovo.ph = 'sofia'; aviso('Sofia, coloque sua chave!', 3.4);
+  } else { const k = ovo.keys[2]; k.have = k.inside = true; k.u = 1; k.g.visible = false; ovo.ph = 'pais'; aviso('Papai e Mamãe, coloquem suas chaves!', 3.4); }
+  buildChaves(); snapCamera(); flash = 0.6; sfx.open();
+}
+function ovoUpdate(dt) {
+  if (!CHAVES_LIGADAS || !ovo.egg) return;
+  if (ovo.pending) { ovo.wait -= dt; if (ovo.wait <= 0) ovoStart(); return; }
+  ovo.keys.forEach((k, i) => { if (k.u >= 0 && !k.inside) { k.u += dt / 0.9; if (k.u >= 1) ovoDentro(i); } });
+  if (!ovo.on) return;
+  ovo.t += dt;
+  if (ovo.ph === 'sofia') {
+    if (sofiaInput().edge || ovo.t >= OVO_T) { ovoInsert(2); ovo.ph = 'volta'; ovo.t = 0; ovo.avisado = false; }
+  } else if (ovo.ph === 'volta') {
+    if (!ovo.avisado && ovo.keys[2].inside) { ovo.avisado = true; ovo.t = 0; aviso('Devolva o controle ao papai e à mamãe', 3.4); }       // a chave dela já entrou: hora de passar o controle
+    else if (ovo.avisado && ovo.t >= 2.4) { ovo.ph = 'pais'; ovo.t = 0; }
+  } else if (ovo.ph === 'pais') {
+    players.forEach((p, i) => { if (p.jedge && ovo.keys[i].u < 0 && !ovo.keys[i].inside) { ovoInsert(i); ovo.t = 0; } });
+    if (ovo.t >= OVO_T) { [0, 1].forEach(ovoInsert); }
+    if (ovo.keys[0].inside && ovo.keys[1].inside) { ovo.ph = 'pronto'; ovo.on = false; ovo.done = true; sfx.fanfare(); flash = 0.5; aviso('As três chaves estão no ovo!', 2.6); }
+  }
+}
+function ovoSofiaStep(dt) {                                             // a Sofia anda sozinha até o lugar dela (na frente do ovo; na revelação, ao lado dos pais)
+  if (!ovo.sofia) return;
+  if (state === 'reveal' || fin.unlocked) { ovo.tx = 0; ovo.tz = blocks[5].z - 3.4; }
+  else if (ovo.done) { ovo.tx = 7; ovo.tz = blocks[5].z + 2.5; }          // com as chaves no ovo ela sai da frente: os pais precisam pular embaixo dele e a câmera precisa ver o ovo
+  else { ovo.tx = 0; ovo.tz = blocks[5].z + 3.9; }
+  const dx = ovo.tx - sof.x, dz = ovo.tz - sof.z, l = Math.hypot(dx, dz);
+  if (l > 0.15) { const v = Math.min(3.8, l * 3); sof.vx = dx / l * v; sof.vz = dz / l * v; sof.x += sof.vx * dt; sof.z += sof.vz * dt; } else { sof.vx = sof.vz = 0; }
+}
+function ovoSkip() {                                                    // ensaio (N) e atalho de emergência: as chaves entram na hora
+  if (ovo.pending) ovoStart();
+  ovo.keys.forEach((k, i) => { k.have = true; if (!k.inside) { k.inside = true; k.u = 1; } });
+  buildChaves(); ovo.on = false; ovo.ph = 'pronto'; ovo.done = true;
+}
+function blkEstado(on) {                                                // o ovo (ou o bloco) preso aos balões na fase da Sofia: apagado até estourarem todos
+  const b = bonus.blk; if (!b) return;
+  if (CHAVES_LIGADAS) b.material.emissive.set(on ? 0xffb020 : 0x2a1c00).multiplyScalar(on ? 0.5 : 1);
+  else b.material = on ? blockMats(TEX.active, '#3a2a00') : blockMats(TEX.locked, '#000000');
+}
+function ovoPoseSofia(c, s, dt) {                                       // a Sofia no mundo principal: coloca a chave e comemora na revelação
+  const g = c.g;
+  if (state === 'reveal' && revealed) { c.armL.rotation.x = c.armR.rotation.x = -2.6 + Math.sin(T * 9) * 0.25; g.position.y += Math.abs(Math.sin(T * 5 + 1)) * 0.4; }
+  else if (ovo.keys[2] && ovo.keys[2].u >= 0 && ovo.keys[2].u < 0.6) c.armR.rotation.x = -2.0;
+}
+function ovoHint() {
+  if (ovo.ph === 'sofia') return 'Sofia, coloque sua chave! Aperte ✕ em qualquer controle.';
+  if (ovo.ph === 'volta') return 'Devolva o controle ao papai e à mamãe.';
+  const f = ovo.keys.findIndex((k, i) => i < 2 && !k.inside && k.u < 0);
+  if (ovo.ph === 'pais') return f < 0 ? 'As chaves estão entrando no ovo…' : 'Papai e Mamãe: cada um aperta ✕ no seu controle para colocar a chave.' + (ovo.keys[0].u >= 0 || ovo.keys[1].u >= 0 ? ' Falta ' + (f ? 'a ' : 'o ') + NAMES[f] + '!' : '');
+  return '';
+}
+function ovoFrame(dt) {                                                 // ovo, chaves voando, chaves das pistas, rachadura e a abertura do ovo
+  const egg = ovo.egg; if (!egg) return;
+  const b5 = blocks[5], bm = b5.mesh, rev = state === 'reveal' && revealed, u = rev ? Math.max(0, rt - 1) : 0;
+  egg.g.position.copy(bm.position); egg.g.rotation.y = rev ? 0 : bm.rotation.y;
+  const charge = state === 'reveal' ? 1 : state === 'play' ? fin.charge : 0, pronto = ovo.done && state === 'play';
+  const sc = rev ? Math.max(0, 1 - Math.max(0, u - 0.9) * 2.5) : 1;
+  if (rev) {                                                            // o ovo se abre: a metade de cima sobe e cai de lado, a de baixo despenca
+    egg.upper.position.set(1.4 * u, 3.4 * u - 5.5 * u * u, 0.3 * u); egg.upper.rotation.set(0.3 * u, 0, -1.4 * u);
+    egg.lower.position.set(-1.1 * u, -4.2 * u * u, 0.2 * u); egg.lower.rotation.set(0.2 * u, 0, 0.9 * u);
+  } else { egg.upper.position.set(0, 0, 0); egg.lower.position.set(0, 0, 0); egg.upper.rotation.set(0, 0, 0); egg.lower.rotation.set(0, 0, 0); }
+  egg.upper.scale.setScalar(sc); egg.lower.scale.setScalar(sc);
+  egg.g.visible = !(rev && sc <= 0.001);
+  const n = Math.floor(clamp(charge * 1.15, 0, 1) * ovo.nSeg);
+  egg.crack.visible = n > 0 && !(rev && u > 0.2); egg.crack.geometry.setDrawRange(0, n * 36);
+  egg.mat.emissive.set(0xffb020).multiplyScalar(0.14 + (pronto ? 0.22 + 0.1 * Math.sin(T * 3) : 0) + charge * 0.5);
+  egg.holes.forEach((h, k) => { h.ringM.color.set(ovo.keys[k].inside ? CHAVE_COR[k] : 0x6b5320); h.grp.visible = !rev; });
+  ovo.keys.forEach((k, i) => {
+    k.coleta = Math.max(0, k.coleta - dt);
+    if (k.u >= 0 && !k.inside) {                                       // em voo: sobe em arco, vira a ponta para dentro do ovo e gira
+      ovoHolePos(i, k.to); const e = ease(k.u);
+      k.g.position.lerpVectors(k.from, k.to, e); k.g.position.y += Math.sin(Math.PI * e) * 1.3;
+      k.g.rotation.set(Math.PI / 2 * ease(Math.min(1, k.u * 1.7)), 0, 0); k.spin.rotation.y = k.u * 7; k.g.scale.setScalar(0.9 + 0.4 * Math.sin(Math.PI * e)); k.g.visible = true;
+    } else if (k.inside) {
+      ovoHolePos(i, k.to); k.g.position.set(k.to.x, k.to.y, k.to.z + 0.05); k.g.rotation.set(Math.PI / 2, 0, 0); k.spin.rotation.y = Math.min(1.57, (k.spin.rotation.y || 0) + dt * 4); k.g.scale.setScalar(0.9); k.g.visible = !rev && !(egg.g.visible === false);
+    } else if (i === 2 && k.have && bonus.on && bonus.blk) {           // a chave da Sofia aparece em cima do ovo dela quando os balões acabam
+      k.g.position.set(bonus.blk.position.x, bonus.blk.position.y + 3.4 + Math.sin(T * 3) * 0.15, bonus.blk.position.z + 0.5); k.g.rotation.set(0, 0, 0); k.spin.rotation.y = T * 2.4; k.g.scale.setScalar(1.6); k.g.visible = true;
+    } else k.g.visible = false;
+  });
+  ovo.lane.forEach((L, i) => {                                         // chave esperando no fim da pista: gira; quando pegam, sobe e some
+    const k = ovo.keys[i], o = L.o;
+    if (!PISTAS_LIGADAS) { o.g.visible = false; L.halo.visible = false; return; }
+    o.spin.rotation.y = T * 2; o.g.position.y = 1.5 + Math.sin(T * 2 + i) * 0.15;
+    if (k.have) { o.g.position.y += (0.9 - k.coleta) * 3; o.g.scale.setScalar(Math.max(0.01, 2.2 * (k.coleta / 0.9))); o.g.visible = k.coleta > 0; L.halo.visible = false; }
+    else { o.g.scale.setScalar(2.2); o.g.visible = true; L.halo.visible = true; }
+  });
+}
+function ovoReset() {
+  ovo.pending = ovo.on = ovo.done = false; ovo.ph = 'off'; ovo.t = 0; ovo.wait = 0; ovo.sofia = false;
+  if (!ovo.egg) return;
+  ovo.keys.forEach(k => { k.have = k.inside = false; k.u = -1; k.coleta = 0; k.g.visible = false; });
+  ovo.egg.g.visible = true; ovo.egg.crack.visible = false; blocks[5].mesh.visible = false;
+  ovo.lane.forEach(L => { L.o.g.visible = PISTAS_LIGADAS; L.halo.visible = PISTAS_LIGADAS; L.o.g.scale.setScalar(2.2); });
+  buildChaves();
+}
+
+function abertura() { if (CHAVES_LIGADAS) aviso(ABERTURA, 3.6); }
+
 function novidadesReset() {                              // resetGame (R depois da revelação, novo jogo)
   pistas.pending = pistas.on = pistas.done = false; pistas.ph = 'off'; pistas.t = 0; pistas.k = 1; pistas.wait = 0;
   lanes.forEach(laneReset);
@@ -2102,6 +2345,7 @@ function novidadesReset() {                              // resetGame (R depois 
   bonus.notes.forEach(n => { n.got = false; n.pop = 0; n.g.visible = false; });
   bonus.hz.forEach(h => h.reset());
   if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
+  ovoReset();
   avisoT = 0; $('aviso').classList.remove('on'); $('split').classList.remove('on');
 }
 
@@ -2153,6 +2397,7 @@ function camTargets(out) {
     px = b5.x + Math.sin(ang) * 15 * e + px * (1 - e) * 0.5; pz = b5.z + Math.cos(ang) * 15 * e + (pz - b5.z) * (1 - e);
     py = 6.5 + 1.5 * Math.sin(rt * 0.4); lx = b5.x; ly = b5.y + 1.5 - 1.5 * e; lz = b5.z;
   }
+  if (ovo.on) { px = 0; py = b5.y + 0.4; pz = b5.z + 10.5; lx = 0; ly = b5.y - 0.8; lz = b5.z; }   // a câmera vai ao ovo: ele em cima e as três pessoas embaixo
   if (bonus.on) {                                   // bônus da Sofia: câmera só dela, no cenário dela (longe do mundo principal)
     const s = sof, X0 = BON.x0, sy = Math.max(s.y, 0);
     if (bonus.ph === 'run') { px = X0 + (s.x - X0) * 0.55; py = sy + 5.8; pz = s.z + 10.5; lx = X0 + (s.x - X0) * 0.8; ly = sy + 1; lz = s.z - 4; }
@@ -2186,6 +2431,7 @@ function frame(dt) {
     const o = p.o, g = o.g;
     g.position.set(p.x, p.y, p.z);
     const sp = Math.hypot(p.vx, p.vz);
+    if (ovo.on && sp < 0.8) { let d = Math.PI - g.rotation.y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.rotation.y += d * Math.min(1, 8 * dt); }   // de frente para o ovo
     if (sp > 0.8 && p.stun <= 0) {
       const ty = Math.atan2(p.vx, p.vz); let d = ty - g.rotation.y;
       while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -2230,11 +2476,12 @@ function frame(dt) {
     }
     bk.mesh.position.set(bk.x + sx, bk.y + off, bk.z + sz);
     bk.mesh.rotation.y = bk.active ? Math.sin(T * 2) * 0.12 : 0;
-    if (bk.i === 5 && bk.revealed) { const s = 1 + 0.6 * clamp((rt - 1) * 2.5, 0, 1); bk.mesh.scale.set(s, s, s); bk.mesh.rotation.y += dt * 0.8; }
+    if (bk.i === 5 && bk.revealed) { const s0 = CHAVES_LIGADAS ? 0.35 : 1, s = s0 + (1.6 - s0) * clamp((rt - 1) * 2.5, 0, 1); bk.mesh.scale.set(s, s, s); bk.mesh.rotation.y += dt * 0.8; }
     const showM = state === 'play' && bk.active && !(bk.i === 5 && fin.unlocked);
     bk.marker.visible = showM;
     if (showM) bk.marker.position.set(bk.x, bk.y + BS / 2 + 1.5 + Math.sin(T * 3) * 0.25, bk.z);
   });
+  ovoFrame(dt);
   /* feixe de luz, luz pontual e vinheta */
   const b5 = blocks[5];
   const charge = state === 'play' ? fin.charge : (state === 'reveal' && !revealed ? Math.min(1, 0.6 + rt * 0.4) : 0);
@@ -2294,6 +2541,8 @@ function stageHint() {
   if (pistas.on) return { t: pistasHint(), w: false };
   if (bonus.pending) return { t: 'Última letra! Mas ainda falta uma surpresa…', w: false };
   if (bonus.on) return { t: bonusHint(), w: false };
+  if (ovo.pending) return { t: 'Última letra! Agora as três chaves abrem o ovo dourado…', w: false };
+  if (ovo.on) return { t: ovoHint(), w: false };
   if (leashHit > 0) return { t: 'Esperem um pelo outro! Vocês estão muito longe.', w: true };
   const L = i => 'Vez ' + (i ? 'da ' : 'do ') + NAMES[i];
   switch (cur) {
@@ -2310,7 +2559,7 @@ function stageHint() {
       if (simon.state === 'retry') return { t: 'Vamos de novo…', w: false };
       return { t: L(0) + ': acerte o bloco brilhante!', w: false };
     default:
-      return { t: fin.unlocked ? 'Cada um em um círculo: segurem ○ juntos até o fim!' : 'O último bloco! Os dois pulem embaixo dele ao mesmo tempo.', w: false };
+      return { t: fin.unlocked ? 'Cada um em um círculo: segurem ○ juntos até o fim!' : CHAVES_LIGADAS ? 'As três chaves estão no ovo! Os dois pulem embaixo dele ao mesmo tempo.' : 'O último bloco! Os dois pulem embaixo dele ao mesmo tempo.', w: false };
   }
 }
 function ui() {
@@ -2329,7 +2578,7 @@ function ui() {
   else if (state === 'play' && goT > 0) { if (c._v !== 'JÁ!') { c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); c.textContent = 'JÁ!'; c._v = 'JÁ!'; } }
   else { c.classList.remove('on'); c._v = ''; }
   if (state === 'play') { const h = stageHint(); setText($('hint'), h.t); $('hint').classList.toggle('warn', h.w); $('hint').style.display = h.t ? '' : 'none'; }
-  else if (state === 'countdown') { setText($('hint'), 'Preparem-se!'); $('hint').style.display = ''; }
+  else if (state === 'countdown') { setText($('hint'), CHAVES_LIGADAS ? ABERTURA : 'Preparem-se!'); $('hint').style.display = ''; }
   else if (state === 'reveal') { $('hint').style.display = 'none'; }
   const s = Math.floor(playT), tm = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   setText($('timer'), tm);
@@ -2422,6 +2671,7 @@ setTimeout(() => $(OFFLINE ? 's1' : 'code').focus(), 50);
 buildWorld();
 buildPistas();
 buildBonus();
+buildOvo();
 snapCamera();
 buildSlots();
 let acc = 0;
@@ -2442,6 +2692,7 @@ if (import.meta.env && import.meta.env.DEV) {
     players, blocks, solids, stage1, elev, simon, fin, pads, sweepers, plates, scene, camera,
     pistas, lanes, LANE, bonus, BON,            // novidades: pistas em tela dividida e fase bônus (ver PISTAS_LIGADAS e BONUS_LIGADO)
     musica: MUS,                                // trilha gerada da fase da Sofia (estado)
+    ovo,                                        // três chaves e ovo dourado (ver CHAVES_LIGADAS)
     keys,
     update, frame, renderFrame,
     get state()    { return state; },
