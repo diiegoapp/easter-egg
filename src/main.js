@@ -57,6 +57,7 @@ const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
 const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
 const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
 const CHAVES_LIGADAS = true;   // três chaves (Papai, Mamãe, Sofia) abrem o ovo dourado, que substitui o último bloco
+const PERSONAGENS_LIGADOS = true;   // Papai, Mamãe e Sofia com proporção, rosto e animações de gente (desligada: os bonequinhos de antes)
 // Dados da Sofia (11 anos): gosta de vôlei e música; rabo de cavalo; uniforme de vôlei com joelheiras e fone no pescoço.
 // (Só esse tema está desenhado; o número da camisa vem da idade, que também ajusta o ritmo: até 7 anos mais devagar, 11 é o normal.)
 const SOFIA = { nome: 'Sofia', idade: 11, gosta: 'vôlei e música', cabelo: 'rabo de cavalo', roupa: 'uniforme de vôlei, joelheiras e fone no pescoço' };
@@ -418,6 +419,221 @@ function buildChar(c, mama) {
   return { g, armL, armR, footL, footR };
 }
 
+/* =========================================================
+   PERSONAGENS COM CARA DE GENTE (PERSONAGENS_LIGADOS)
+   Proporção de gente (cabeça pequena, pescoço, tronco, braços e pernas articulados, mãos e tênis), rosto com olhos que piscam,
+   sobrancelhas, nariz e boca, e quatro animações: andar, pular, segurar (○) e comemorar. Tudo modelado aqui, sem arquivos.
+   Papai (Diego): cabelo castanho-escuro quase preto e levemente ondulado, pele morena média de fundo neutro-quente, barba cheia escura, moletom e jeans.
+   Mamãe (Jéssica): cabelo cacheado (3A-3B) castanho com luzes douradas, pele morena clara a média de fundo dourado, blazer e calça.
+   Sofia (11 anos): cabelo castanho-escuro liso/levemente ondulado em rabo de cavalo, pele morena clara, uniforme de vôlei; menor que os pais.
+   A pele leva um pouco de emissão própria: a luz quente do cenário não muda o tom dela. Física, colisão e controles não mudam.
+   ========================================================= */
+const HUM = { quadril: 0.78, coxa: 0.37, canela: 0.34, tornozelo: 0.07 };     // o quadril fica a 0,78 do chão: 0,37 de coxa + 0,34 de canela + 0,07 de tênis
+const HUM_COR = {
+  papai: { pele: '#8e6243', nariz: '#855b3e', cabelo: '#241912', barba: '#17100c', sobr: '#1c140f', labio: '#7c3d35', iris: '#1d120c' },
+  mamae: { pele: '#ab7a52', nariz: '#a0714a', cabelo: '#5b3a1e', luz: '#bd8f3c', escuro: '#3b2311', sobr: '#4a2c14', labio: '#b4524e', iris: '#4a2a14' },
+  sofia: { pele: '#b98960', nariz: '#ae7e57', cabelo: '#33200f', sobr: '#2a190c', labio: '#c4625c', iris: '#3a2212' }
+};
+const humPeleCache = {};
+function humPele(hex) { return humPeleCache[hex] || (humPeleCache[hex] = new THREE.MeshLambertMaterial({ color: new THREE.Color(hex), emissive: new THREE.Color(hex).multiplyScalar(0.24) })); }
+const humMat = (hex, e) => lam(hex, e ? { emissive: new THREE.Color(hex).multiplyScalar(e) } : null);
+function humTf(geo, o) {                                                       // escala, gira e move uma geometria (para depois juntar com as outras do mesmo material)
+  o = o || {};
+  geo.scale(o.sx == null ? 1 : o.sx, o.sy == null ? 1 : o.sy, o.sz == null ? 1 : o.sz);
+  if (o.rx) geo.rotateX(o.rx); if (o.ry) geo.rotateY(o.ry); if (o.rz) geo.rotateZ(o.rz);
+  geo.translate(o.x || 0, o.y || 0, o.z || 0); return geo;
+}
+const hEll = (sx, sy, sz, x, y, z, rx, ry, rz) => humTf(new THREE.SphereGeometry(1, 14, 10), { sx, sy, sz, x, y, z, rx, ry, rz });
+const hCyl = (rt, rb, h, x, y, z, sz, rx, rz) => humTf(new THREE.CylinderGeometry(rt, rb, h, 16), { sz: sz || 1, x, y, z, rx, rz });
+const hBox = (w, h, d, x, y, z, rx, ry, rz) => humTf(new THREE.BoxGeometry(w, h, d), { x, y, z, rx, ry, rz });
+const hTor = (R, t, x, y, z, rx, ry, rz, arc) => humTf(new THREE.TorusGeometry(R, t, 6, 16, arc || Math.PI * 2), { x, y, z, rx, ry, rz });
+function humParts() {                                                          // junta tudo o que tem o mesmo material em uma malha só (poucas chamadas de desenho)
+  const m = new Map();
+  const api = (mat, geo) => { if (!m.has(mat)) m.set(mat, []); m.get(mat).push(geo); return api; };
+  api.out = (parent, sombra) => {
+    const r = [];
+    m.forEach((gs, mat) => {
+      const geo = gs.length > 1 ? BufferGeometryUtils.mergeBufferGeometries(gs) : gs[0]; if (gs.length > 1) gs.forEach(q => q.dispose());
+      const me = new THREE.Mesh(geo, mat); me.castShadow = !!sombra; parent.add(me); r.push(me);
+    });
+    return r;
+  };
+  return api;
+}
+
+function buildHuman(kind) {
+  const papai = kind === 'papai', mama = kind === 'mamae', sofia = kind === 'sofia', C = HUM_COR[kind], esc = mama ? 0.9 : 1;
+  const g = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(esc); g.add(body);
+  const grp = (parent, x, y, z) => { const q = new THREE.Group(); q.position.set(x, y, z); parent.add(q); return q; };
+  const pele = humPele(C.pele), nariz = humPele(C.nariz);
+  const roupa = papai ? PCOL[0].color : mama ? PCOL[1].color : '#13b5a6', roupa2 = papai ? PCOL[0].dark : mama ? PCOL[1].dark : '#0d8f84';
+  const calca = papai ? '#3b5b8f' : mama ? '#3a3550' : '#1b2a5e';
+  const sw = papai ? 0.215 : 0.19, tw = papai ? 0.205 : mama ? 0.178 : 0.172, hw = papai ? 0.095 : mama ? 0.088 : 0.085, lr = papai ? 1 : mama ? 0.9 : 0.88;
+  const pelvis = grp(body, 0, HUM.quadril, 0), torso = grp(pelvis, 0, 0, 0);
+
+  // ---- quadril ----
+  { const P = humParts();
+    if (sofia) { P(humMat(calca), hCyl(0.172, 0.19, 0.22, 0, -0.005, 0, 0.7)); P(humMat('#ffd23f'), hCyl(0.192, 0.192, 0.025, 0, -0.1, 0, 0.7)); }
+    else P(humMat(calca), hEll(papai ? 0.17 : 0.153, 0.1, papai ? 0.115 : 0.105, 0, -0.03, 0));
+    P.out(pelvis, true); }
+
+  // ---- pernas: coxa, joelho, canela, tornozelo e tênis ----
+  const mkLeg = sx => {
+    const hip = grp(pelvis, sx * hw, 0, 0); hip.scale.set(1.12, 1, 1.12); const knee = grp(hip, 0, -HUM.coxa, 0), ankle = grp(knee, 0, -HUM.canela, 0);
+    const P = humParts(), Q = humParts(), S = humParts();
+    if (sofia) {
+      P(humMat(calca), hCyl(0.078, 0.074, 0.2, 0, -0.1, 0)); P(pele, hCyl(0.066, 0.058, 0.18, 0, -0.28, 0));
+      Q(pele, hCyl(0.056, 0.05, 0.2, 0, -0.1, 0)); Q(humMat('#1b1b2f'), hCyl(0.078, 0.078, 0.14, 0, -0.01, 0.006)); Q(humMat('#ffffff'), hCyl(0.05, 0.046, 0.15, 0, -0.26, 0));
+    } else {
+      P(humMat(calca, 0.1), hCyl(0.084 * lr, 0.07 * lr, HUM.coxa, 0, -0.185, 0)); P(humMat(calca, 0.1), hEll(0.085 * lr, 0.085 * lr, 0.085 * lr, 0, 0, 0));
+      Q(humMat(calca, 0.1), hCyl(0.068 * lr, 0.052 * lr, HUM.canela, 0, -0.17, 0)); Q(humMat(calca, 0.1), hEll(0.068 * lr, 0.068 * lr, 0.068 * lr, 0, 0, 0));
+      if (papai) Q(humMat('#2c4670'), hCyl(0.056, 0.056, 0.035, 0, -0.325, 0));              // barra da calça
+    }
+    if (mama) { S(humMat('#2c1f1a'), hEll(0.056, 0.04, 0.118, 0, -0.03, 0.04)); S(humMat('#1f1612'), hBox(0.05, 0.03, 0.06, 0, -0.055, -0.045)); S(humMat('#1f1612'), hBox(0.1, 0.02, 0.2, 0, -0.058, 0.04)); }
+    else { S(humMat(papai ? '#f4f1ea' : '#ffffff'), hEll(0.06, 0.045, 0.12, 0, -0.025, 0.04)); S(humMat(papai ? '#cfc9bc' : '#ff5fa2'), hBox(0.116, 0.03, 0.262, 0, -0.056, 0.045)); S(humMat(papai ? '#e0dbd0' : '#e8e8ee'), hEll(0.054, 0.034, 0.05, 0, -0.03, 0.1)); }
+    P.out(hip, true); Q.out(knee, true); S.out(ankle, true);
+    return { hip, knee, ankle };
+  };
+  const legL = mkLeg(-1), legR = mkLeg(1);
+
+  // ---- tronco ----
+  { const P = humParts(), top = humMat(roupa), dk = humMat(roupa2);
+    if (papai) {                                                                  // moletom laranja com capuz, bolso e cordões
+      P(top, hCyl(tw, tw * 0.95, 0.44, 0, 0.22, 0, 0.66)); P(dk, hCyl(tw * 0.99, tw * 0.98, 0.05, 0, 0.025, 0, 0.68));
+      P(top, hTor(0.105, 0.048, 0, 0.43, -0.03, Math.PI / 2 - 0.3)); P(dk, hBox(0.2, 0.085, 0.02, 0, 0.14, 0.133, -0.1)); P(humMat('#fff3dd'), hCyl(0.01, 0.01, 0.12, -0.035, 0.33, 0.138)); P(humMat('#fff3dd'), hCyl(0.01, 0.01, 0.12, 0.035, 0.33, 0.138));
+    } else if (mama) {                                                            // blazer roxo com lapelas, blusa clara e botões
+      P(top, hCyl(tw, tw * 0.94, 0.44, 0, 0.22, 0, 0.64)); P(dk, hCyl(tw * 0.95, tw * 1.08, 0.14, 0, 0.06, 0, 0.66));
+      P(humMat('#fff1e0'), hBox(0.1, 0.17, 0.012, 0, 0.34, 0.108)); P(dk, hBox(0.06, 0.22, 0.014, -0.065, 0.3, 0.114, 0, 0, 0.28)); P(dk, hBox(0.06, 0.22, 0.014, 0.065, 0.3, 0.114, 0, 0, -0.28));
+      P(humMat('#e0b440', 0.4), hEll(0.014, 0.014, 0.014, 0, 0.2, 0.112)); P(humMat('#e0b440', 0.4), hEll(0.014, 0.014, 0.014, 0, 0.14, 0.114));
+    } else {                                                                      // camisa do time com gola em V, listra, fone no pescoço
+      P(top, hCyl(tw, tw * 0.96, 0.4, 0, 0.2, 0, 0.62)); P(humMat('#ffffff'), hCyl(tw * 1.01, tw * 1.01, 0.028, 0, 0.1, 0, 0.62)); P(humMat('#ffffff'), hTor(0.1, 0.017, 0, 0.405, 0, Math.PI / 2));
+      P(humMat('#1b1b2f'), hTor(0.125, 0.022, 0, 0.4, 0.01, Math.PI / 2));
+      [-1, 1].forEach(s => { P(humMat('#ff5fa2'), hCyl(0.052, 0.052, 0.045, s * 0.128, 0.37, 0.05, 1, 0, Math.PI / 2)); P(humMat('#1b1b2f'), hCyl(0.038, 0.038, 0.055, s * 0.131, 0.37, 0.05, 1, 0, Math.PI / 2)); });
+    }
+    P(pele, hCyl(0.05, 0.056, 0.12, 0, 0.45, 0));                                 // pescoço
+    P.out(torso, true);
+    if (sofia) { const num = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), new THREE.MeshBasicMaterial({ map: numeroTex(), transparent: true, fog: false })); num.position.set(0, 0.23, -0.112); num.rotation.y = Math.PI; torso.add(num); }
+  }
+
+  // ---- braços: ombro, cotovelo, mão com dedão ----
+  const mkArm = sx => {
+    const sho = grp(torso, sx * sw, 0.385, 0); sho.scale.set(1.14, 1, 1.14); const elb = grp(sho, 0, -0.29, 0), mao = grp(elb, 0, -0.26, 0);
+    const P = humParts(), Q = humParts(), R = humParts(), top = humMat(roupa), dk = humMat(roupa2);
+    if (sofia) { P(top, hCyl(0.068, 0.064, 0.13, 0, -0.06, 0)); P(top, hEll(0.07, 0.07, 0.07, 0, 0, 0)); P(pele, hCyl(0.055, 0.05, 0.17, 0, -0.21, 0)); Q(pele, hCyl(0.054, 0.045, 0.25, 0, -0.125, 0)); Q(pele, hEll(0.055, 0.055, 0.055, 0, 0, 0)); }
+    else { P(top, hCyl(0.063, 0.057, 0.29, 0, -0.145, 0)); P(top, hEll(0.071, 0.071, 0.071, 0, 0, 0)); Q(top, hCyl(0.056, 0.047, 0.25, 0, -0.125, 0)); Q(top, hEll(0.057, 0.057, 0.057, 0, 0, 0)); Q(mama ? humMat('#fff1e0') : dk, hCyl(0.049, 0.049, mama ? 0.02 : 0.04, 0, -0.245, 0)); }
+    R(pele, hEll(0.048, 0.058, 0.036, 0, -0.045, 0)); R(pele, hEll(0.016, 0.03, 0.017, -sx * 0.04, -0.03, 0.02));
+    P.out(sho, true); Q.out(elb, true); R.out(mao, true);
+    return { sho, elb, mao };
+  };
+  const armL = mkArm(-1), armR = mkArm(1);
+
+  // ---- cabeça e rosto ----
+  const hs = sofia ? 1.18 : 1.1, head = grp(torso, 0, 0.64, 0); head.scale.setScalar(hs);
+  const dimSkin = (() => { const P = humParts();
+    P(pele, hEll(0.125, 0.15, 0.13, 0, 0, 0)); P(pele, hEll(0.026, 0.04, 0.022, -0.123, -0.005, -0.005)); P(pele, hEll(0.026, 0.04, 0.022, 0.123, -0.005, -0.005));
+    const ms = P.out(head, true); ms[0].geometry.computeBoundingBox(); return ms[0].geometry.boundingBox.getSize(new THREE.Vector3()).y; })();
+  { const P = humParts(); P(nariz, hEll(0.022, 0.026, 0.026, 0, -0.022, 0.124)); P.out(head, false); }
+  const eyes = grp(head, 0, 0.02, 0);                                              // os olhos piscam escalando este grupo
+  { const k = sofia ? 1.15 : 1, P = humParts();
+    P(humMat('#f6efe6'), hEll(0.027 * k, 0.02 * k, 0.016, -0.048, 0, 0.116)); P(humMat('#f6efe6'), hEll(0.027 * k, 0.02 * k, 0.016, 0.048, 0, 0.116));
+    P(humMat(C.iris), hEll(0.0165 * k, 0.0165 * k, 0.012, -0.048, 0, 0.126)); P(humMat(C.iris), hEll(0.0165 * k, 0.0165 * k, 0.012, 0.048, 0, 0.126));
+    P.out(eyes, false); }
+  const brows = grp(head, 0, 0, 0);
+  { const P = humParts(), w = papai ? 0.056 : 0.048, h = papai ? 0.014 : 0.009; P(humMat(C.sobr), hBox(w, h, 0.014, -0.048, 0.055, 0.118, 0, 0, 0.09)); P(humMat(C.sobr), hBox(w, h, 0.014, 0.048, 0.055, 0.118, 0, 0, -0.09)); P.out(brows, false); }
+  const mouth = grp(head, 0, -0.065, 0.12);
+  { const P = humParts();
+    if (papai) { mouth.position.set(0, -0.072, 0.137); P(humMat(C.labio), hEll(0.032, 0.012, 0.014, 0, 0, 0)); }
+    else P(humMat(C.labio), hTor(0.024, 0.0075, 0, 0.004, -0.006, 0, 0, Math.PI, Math.PI));
+    P.out(mouth, false); }
+  if (!papai) { const P = humParts(); P(humMat(mama ? '#c9805f' : '#d28668'), hEll(0.024, 0.015, 0.01, -0.082, -0.04, 0.108)); P(humMat(mama ? '#c9805f' : '#d28668'), hEll(0.024, 0.015, 0.01, 0.082, -0.04, 0.108)); P.out(head, false); }
+  if (mama) { const P = humParts(); P(humMat('#e0b440', 0.4), hEll(0.013, 0.013, 0.013, -0.128, -0.05, 0)); P(humMat('#e0b440', 0.4), hEll(0.013, 0.013, 0.013, 0.128, -0.05, 0)); P.out(head, false); }
+
+  // ---- cabelo e barba (o que dá a cara de cada um, até de longe) ----
+  let tail = null, info = { pele: C.pele, cabelo: C.cabelo, barba: papai, cachos: 0, luzes: 0 };
+  if (papai) {
+    const P = humParts(), cab = humMat(C.cabelo, 0.18), barba = humMat(C.barba, 0.16);
+    const capa = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, 1.75), pp = capa.attributes.position;
+    for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i), la = Math.acos(clamp(y, -1, 1)), az = Math.atan2(x, z), k = 1 + 0.075 * Math.sin(5 * az + la * 6) * Math.sin(la * 1.6); pp.setXYZ(i, x * k, y * k, z * k); }
+    capa.computeVertexNormals(); P(cab, humTf(capa, { sx: 0.136, sy: 0.163, sz: 0.146, rx: -0.75, y: 0.012, z: -0.012 }));         // cúpula ondulada
+    [-0.045, 0, 0.045].forEach((x, k) => P(cab, hEll(0.034, 0.03, 0.03, x, 0.108 + (k === 1 ? 0.012 : 0), 0.108)));                     // franja ondulada
+    P.out(head, true);
+    const B = humParts();                                                         // barba cheia: bochechas, queixo e bigode
+    B(barba, hEll(0.148, 0.1, 0.136, 0, -0.082, 0.008)); B(barba, hEll(0.03, 0.08, 0.085, -0.122, -0.03, 0)); B(barba, hEll(0.03, 0.08, 0.085, 0.122, -0.03, 0));
+    B(barba, hEll(0.066, 0.017, 0.034, 0, -0.044, 0.128)); B(barba, hEll(0.05, 0.05, 0.06, 0, -0.15, 0.04));
+    B.out(head, true);
+  } else if (mama) {
+    const rnd = (() => { let q = 4242; return () => (q = (q * 1664525 + 1013904223) % 4294967296) / 4294967296; })();
+    const base = humMat(C.cabelo, 0.2), gold = humMat(C.luz, 0.16), dark = humMat(C.escuro, 0.15), P = humParts();
+    const pick = () => { const u = rnd(); return u < 0.2 ? gold : u < 0.34 ? dark : base; };
+    P(dark, hEll(0.175, 0.18, 0.145, 0, 0.03, -0.055));                              // miolo escuro: nenhum vão entre os cachos
+    const cacho = (x, y, z, r, mat) => { const m = mat || pick(); P(m, humTf(new THREE.SphereGeometry(1, 7, 5), { sx: r, sy: r * 1.1, sz: r, x, y, z })); info.cachos++; if (m === gold) info.luzes++; };
+    for (let k = 0; k < 96; k++) {                                                // cúpula de cachos em volta da cabeça (menos a janela do rosto)
+      const az = rnd() * Math.PI * 2, ph = 0.15 + rnd() * 2.1, sp = Math.sin(ph);
+      if (Math.cos(az) > 0.25 && ph > 0.95 && ph < 2.05 && Math.abs(Math.sin(az)) < 0.78) continue;
+      cacho(sp * Math.sin(az) * 0.215, 0.03 + Math.cos(ph) * 0.195, -0.035 + sp * Math.cos(az) * 0.2, 0.04 + rnd() * 0.03);
+    }
+    for (let k = 0; k < 26; k++) {                                                // comprimento: cachos até os ombros, atrás e dos lados
+      const az = Math.PI * (0.5 + rnd() * 1.0) * (rnd() < 0.5 ? 1 : -1), r = 0.14 + rnd() * 0.08, y = -0.1 - rnd() * 0.19;
+      cacho(Math.sin(az) * r, y, -0.065 + Math.cos(az) * r * 0.85, 0.036 + rnd() * 0.02);
+    }
+    for (let k = 0; k < 7; k++) cacho((k - 3) * 0.04, 0.17 - Math.abs(k - 3) * 0.01, 0.07 + rnd() * 0.02, 0.034 + rnd() * 0.01);     // franja de cachos sobre a testa
+    for (let k = 0; k < 28; k++) {                                                // espirais (cachos definidos 3A-3B) nas pontas e pela cúpula
+      const side = k % 2 ? 1 : -1, y = k < 16 ? -0.12 - rnd() * 0.2 : 0.02 + rnd() * 0.16;
+      P(k % 4 === 0 ? gold : base, hTor(0.03 + rnd() * 0.012, 0.014, side * (0.15 + rnd() * 0.09), y, -0.04 - rnd() * 0.09, rnd() * 3, rnd() * 3, 0, Math.PI * 1.7));
+    }
+    P.out(head, false);
+  } else {
+    const P = humParts(), cab = humMat(C.cabelo, 0.2);
+    P(cab, humTf(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, 1.62), { sx: 0.13, sy: 0.158, sz: 0.14, rx: -0.62, y: 0.012, z: -0.012 }));
+    P(cab, hEll(0.125, 0.036, 0.05, -0.02, 0.118, 0.1, 0.35, 0, 0.12)); P(cab, hEll(0.03, 0.07, 0.05, -0.12, 0.07, 0.05)); P(cab, hEll(0.03, 0.07, 0.05, 0.12, 0.07, 0.05));
+    P.out(head, true);
+    tail = grp(head, 0, 0.1, -0.12);                                              // rabo de cavalo alto, preso por uma liga rosa
+    const T = humParts(); T(humMat('#ff5fa2'), hEll(0.034, 0.034, 0.034, 0, 0, 0)); T(cab, hEll(0.052, 0.1, 0.05, 0, -0.1, -0.03)); T(cab, hEll(0.04, 0.09, 0.04, 0, -0.22, -0.05)); T.out(tail, true);
+  }
+
+  const lab = makeLabel(sofia ? SOFIA.nome : NAMES[mama ? 1 : 0], sofia ? '#e84393' : PCOL[mama ? 1 : 0].css, 1.7, 0.43); lab.position.y = sofia ? 2.2 : 2.15; g.add(lab);
+  const box = new THREE.Box3().setFromObject(body);
+  return {
+    g, human: true, kind, body, pelvis, torso, head, eyes, brows, mouth, tail, lab, info,
+    hipL: legL.hip, hipR: legR.hip, kneeL: legL.knee, kneeR: legR.knee, ankleL: legL.ankle, ankleR: legR.ankle,
+    shoL: armL.sho, shoR: armR.sho, elbL: armL.elb, elbR: armR.elb, armL: armL.sho, armR: armR.sho, legL: legL.hip, legR: legR.hip,
+    off: papai ? 0 : mama ? 1.3 : 2.1, dim: { altura: box.max.y - box.min.y, cabeca: dimSkin * hs * esc, curlW: mama ? 0.4 * esc : 0 }
+  };
+}
+
+/* as quatro animações: andar, pular (no ar), segurar (○) e comemorar; mais respiração e piscadas quando parado.
+   a = { ph (fase do passo), sp (velocidade), air, vy, hold, cel, t } */
+function poseHuman(r, a) {
+  const T = a.t, run = clamp(a.sp / 4, 0, 1), idle = 1 - run, s = Math.sin(a.ph), c = Math.cos(a.ph), br = Math.sin(T * 2.1 + r.off) * idle;
+  let hL = -s * 0.55 * run, hR = s * 0.55 * run, kL = 0.05 + Math.max(0, c) * 0.95 * run, kR = 0.05 + Math.max(0, -c) * 0.95 * run;
+  let sL = s * 0.65 * run, sR = -s * 0.65 * run, eL = -(0.22 + Math.max(0, -s) * 0.6 * run), eR = -(0.22 + Math.max(0, s) * 0.6 * run);
+  let zL = -0.06 - 0.02 * br, zR = 0.06 + 0.02 * br, lean = 0.09 * run, twist = s * 0.15 * run, sway = 0, open = 0, brow = 0;
+  if (a.air) {                                                                    // pular: sobe com um joelho dobrado e os braços para cima; desce com as pernas esticando
+    const up = a.vy > 0;
+    hL = up ? -0.95 : -0.3; kL = up ? 1.25 : 0.4; hR = up ? 0.3 : 0.2; kR = up ? 0.6 : 0.25;
+    sL = sR = up ? -2.45 : -2.2; eL = eR = -0.2; zL = -0.3; zR = 0.3; lean = up ? -0.05 : 0.04; twist = 0; open = up ? 0.6 : 0.3; brow = 1;
+  } else if (a.cel) {                                                             // comemorar: braços para o alto balançando, boca aberta, corpo balançando
+    sL = -2.75 + Math.sin(T * 9) * 0.3; sR = -2.75 + Math.sin(T * 9 + 1.7) * 0.3; eL = -0.3 + Math.sin(T * 9) * 0.2; eR = -0.3 + Math.sin(T * 9 + 1.7) * 0.2;
+    zL = -0.35; zR = 0.35; hL = -0.12 + Math.sin(T * 5 + r.off) * 0.1; hR = 0.12 - Math.sin(T * 5 + r.off) * 0.1; kL = kR = 0.25; open = 1; brow = 1; sway = Math.sin(T * 5 + r.off) * 0.1; lean = -0.04; twist = 0;
+  } else if (a.hold) {                                                            // segurar: agacha um pouco, braços firmes à frente, cara de esforço
+    sL = sR = -1.15 + Math.sin(T * 26) * 0.035; eL = eR = -0.85; zL = 0.18; zR = -0.18; hL = -0.32; kL = 0.55; hR = 0.18; kR = 0.5; lean = 0.2; twist = 0; brow = -1;
+  } else if (run < 0.5) {                                                         // parado: respira e mexe o peso de um pé para o outro
+    sway = Math.sin(T * 0.9 + r.off) * 0.03 * idle; hL += Math.sin(T * 0.9 + r.off) * 0.04 * idle; hR -= Math.sin(T * 0.9 + r.off) * 0.04 * idle;
+  }
+  const ext = (h, k) => HUM.coxa * Math.cos(h) + HUM.canela * Math.cos(h + k);
+  r.pelvis.position.y = a.air ? HUM.quadril : Math.max(ext(hL, kL), ext(hR, kR)) + HUM.tornozelo;       // o pé de baixo sempre toca o chão
+  r.hipL.rotation.x = hL; r.hipR.rotation.x = hR; r.kneeL.rotation.x = kL; r.kneeR.rotation.x = kR;
+  r.ankleL.rotation.x = a.air ? 0.5 : -(hL + kL) * 0.85; r.ankleR.rotation.x = a.air ? 0.5 : -(hR + kR) * 0.85;
+  r.shoL.rotation.x = sL; r.shoR.rotation.x = sR; r.shoL.rotation.z = zL; r.shoR.rotation.z = zR; r.elbL.rotation.x = eL; r.elbR.rotation.x = eR;
+  r.torso.rotation.x = lean + br * 0.012; r.torso.rotation.y = twist; r.torso.rotation.z = sway;
+  r.torso.scale.y = 1 + br * 0.012;
+  r.head.rotation.x = -lean * 0.5 + Math.sin(T * 0.8 + r.off) * 0.03 * idle; r.head.rotation.y = -twist * 0.7; r.head.rotation.z = -sway * 0.6;
+  const piscou = ((T + r.off) % 3.7) < 0.12;
+  r.eyes.scale.y = piscou ? 0.1 : open > 0.9 ? 0.65 : 1;
+  r.brows.position.y = brow * 0.012; r.mouth.scale.y = 1 + open * 2.4; r.mouth.scale.x = 1 + open * 0.15;
+  if (r.tail) { r.tail.rotation.x = 0.35 + Math.min(0.7, a.sp * 0.06) + s * 0.18 * run + (a.air ? 0.35 : 0); r.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, a.sp / 3); }       // o rabo de cavalo balança
+}
+
 const players = [0, 1].map(i => {
   const p = {
     i, src: null, x: i ? 2 : -2, y: 0, z: -2, vx: 0, vy: 0, vz: 0, px: 0, pz: 0,
@@ -425,7 +641,7 @@ const players = [0, 1].map(i => {
     safe: { x: i ? 2 : -2, y: 0, z: -2 }, padPrev: -1, anim: 0, face: 0,
     inp: { ax: 0, ay: 0, jump: false, hold: false }
   };
-  const o = buildChar({ ...PCOL[i], name: NAMES[i] }, i === 1);
+  const o = PERSONAGENS_LIGADOS ? buildHuman(i ? 'mamae' : 'papai') : buildChar({ ...PCOL[i], name: NAMES[i] }, i === 1);
   scene.add(o.g); p.o = o;
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color(PCOL[i].color), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; scene.add(ring); p.ring = ring;
@@ -1829,6 +2045,12 @@ function sofiaNotas() {
 
 /* a Sofia: 11 anos, uniforme de vôlei, joelheiras, rabo de cavalo e fone no pescoço */
 function buildSofia() {
+  if (PERSONAGENS_LIGADOS) {
+    const rig = buildHuman('sofia'); rig.g.scale.set(0.84, 0.84, 0.84); rig.g.visible = false; scene.add(rig.g);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color('#e84393'), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+    ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; ring.visible = false; scene.add(ring);
+    bonus.char = Object.assign(rig, { ring }); return;
+  }
   const g = new THREE.Group(), skin = lam('#ffd2ac'), cabelo = lam('#4a2a12'), camisa = lam('#13b5a6'), calcao = lam('#1b2a5e'), branco = lam('#ffffff'), preto = lam('#1b1b2f');
   const add = (m, x, y, z, p) => { m.position.set(x, y, z); m.castShadow = true; (p || g).add(m); return m; };
   const S = (r, w, h) => new THREE.SphereGeometry(r, w || 18, h || 14);
@@ -2060,16 +2282,25 @@ function bonusFrame(dt) {                                // Sofia, palco, luzes,
     }
     s.anim += sp * dt * 1.7;
     const air = !s.ground, sw = air ? 0.5 : Math.sin(s.anim * 2.6) * Math.min(1, sp / 4);
-    c.legL.rotation.x = air ? -0.7 : sw * 0.9; c.legR.rotation.x = air ? 0.35 : -sw * 0.9;
-    c.armL.rotation.x = air ? -2.4 : -sw * 0.9; c.armR.rotation.x = air ? -2.4 : sw * 0.9;
-    if (bonus.ph === 'pop' || bonus.fin) {                                                                 // cortada: braço esquerdo levanta a bola, o direito desce batendo
-      c.armL.rotation.x = -2.8; c.armR.rotation.x = s.hop > 0 ? -3.0 + (1 - s.hop / 0.35) * 2.5 : -2.9;
+    if (PERSONAGENS_LIGADOS) {
+      poseHuman(c, { ph: s.anim * 2.6, sp, air, vy: s.vy, hold: false, cel: ovo.sofia && state === 'reveal' && revealed, t: T });
+      if (bonus.ph === 'pop' || bonus.fin) {                                                               // cortada: braço esquerdo levanta a bola, o direito desce batendo
+        const bat = s.hop > 0 ? (1 - s.hop / 0.35) : 0;
+        c.shoL.rotation.x = -2.8; c.elbL.rotation.x = -0.2; c.shoL.rotation.z = 0.12; c.shoR.rotation.z = -0.12;
+        c.shoR.rotation.x = s.hop > 0 ? -3.0 + bat * 2.5 : -2.9; c.elbR.rotation.x = s.hop > 0 ? -0.1 - bat * 0.9 : -0.3; c.torso.rotation.x = s.hop > 0 ? 0.05 + bat * 0.3 : -0.05;
+      }
+    } else {
+      c.legL.rotation.x = air ? -0.7 : sw * 0.9; c.legR.rotation.x = air ? 0.35 : -sw * 0.9;
+      c.armL.rotation.x = air ? -2.4 : -sw * 0.9; c.armR.rotation.x = air ? -2.4 : sw * 0.9;
+      if (bonus.ph === 'pop' || bonus.fin) {                                                               // cortada: braço esquerdo levanta a bola, o direito desce batendo
+        c.armL.rotation.x = -2.8; c.armR.rotation.x = s.hop > 0 ? -3.0 + (1 - s.hop / 0.35) * 2.5 : -2.9;
+      }
+      c.tail.rotation.x = 0.3 + Math.min(0.7, sp * 0.06) + sw * 0.18 + (air ? 0.35 : 0); c.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, sp / 3);   // o rabo de cavalo balança
     }
-    c.tail.rotation.x = 0.3 + Math.min(0.7, sp * 0.06) + sw * 0.18 + (air ? 0.35 : 0); c.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, sp / 3);   // o rabo de cavalo balança
-    const st = clamp(s.vy * 0.012, -0.1, 0.12), k = 0.92;
+    const st = clamp(s.vy * 0.012, -0.1, 0.12), k = PERSONAGENS_LIGADOS ? 0.84 : 0.92;
     g.scale.set(k * (1 - st * 0.6), k * (1 + st), k * (1 - st * 0.6));
     g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                  // balança ao bater num obstáculo
-    g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
+    if (!PERSONAGENS_LIGADOS) g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
     if (ovo.sofia) ovoPoseSofia(c, s, dt);
     c.ring.position.set(s.x, 0.04, s.z); const rk = clamp(1 - s.y * 0.08, 0.55, 1); c.ring.scale.set(rk, rk, rk);
   }
@@ -2278,8 +2509,8 @@ function blkEstado(on) {                                                // o ovo
 }
 function ovoPoseSofia(c, s, dt) {                                       // a Sofia no mundo principal: coloca a chave e comemora na revelação
   const g = c.g;
-  if (state === 'reveal' && revealed) { c.armL.rotation.x = c.armR.rotation.x = -2.6 + Math.sin(T * 9) * 0.25; g.position.y += Math.abs(Math.sin(T * 5 + 1)) * 0.4; }
-  else if (ovo.keys[2] && ovo.keys[2].u >= 0 && ovo.keys[2].u < 0.6) c.armR.rotation.x = -2.0;
+  if (state === 'reveal' && revealed) { if (!PERSONAGENS_LIGADOS) c.armL.rotation.x = c.armR.rotation.x = -2.6 + Math.sin(T * 9) * 0.25; g.position.y += Math.abs(Math.sin(T * 5 + 1)) * 0.4; }
+  else if (ovo.keys[2] && ovo.keys[2].u >= 0 && ovo.keys[2].u < 0.6) { c.armR.rotation.x = PERSONAGENS_LIGADOS ? -1.6 : -2.0; if (PERSONAGENS_LIGADOS) c.elbR.rotation.x = -0.5; }
 }
 function ovoHint() {
   if (ovo.ph === 'sofia') return 'Sofia, coloque sua chave! Aperte ✕ em qualquer controle.';
@@ -2439,13 +2670,16 @@ function frame(dt) {
     }
     p.anim += sp * dt * 1.7;
     const air = !p.ground, sw = air ? 0.5 : Math.sin(p.anim * 2.6) * Math.min(1, sp / 4);
-    o.footL.position.z = sw * 0.25; o.footR.position.z = -sw * 0.25;
-    o.armL.rotation.x = air ? -2.4 : -sw * 0.9; o.armR.rotation.x = air ? -2.4 : sw * 0.9;
-    if (state === 'reveal' && revealed) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }   // comemorando
+    if (PERSONAGENS_LIGADOS) poseHuman(o, { ph: p.anim * 2.6, sp, air, vy: p.vy, hold: !!p.inp.hold, cel: state === 'reveal' && revealed, t: T });      // andar, pular, segurar e comemorar
+    else {
+      o.footL.position.z = sw * 0.25; o.footR.position.z = -sw * 0.25;
+      o.armL.rotation.x = air ? -2.4 : -sw * 0.9; o.armR.rotation.x = air ? -2.4 : sw * 0.9;
+      if (state === 'reveal' && revealed) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }   // comemorando
+    }
     const st = clamp(p.vy * 0.012, -0.1, 0.12);
     g.scale.set(1 - st * 0.6, 1 + st, 1 - st * 0.6);
     if (p.flat > 0) { p.flat -= dt; const f = Math.min(1, p.flat * 3); g.scale.set(1 + 0.35 * f, 1 - 0.6 * f, 1 + 0.35 * f); }   // amassado por um obstáculo grande
-    g.position.y += air ? 0 : Math.abs(Math.sin(p.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
+    if (!PERSONAGENS_LIGADOS) g.position.y += air ? 0 : Math.abs(Math.sin(p.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
     g.visible = !bonus.on && !(p.invul > 0 && Math.floor(T * 14) % 2);   // no bônus da Sofia os pais saem de cena
     // anel no chão
     let gy = null;
@@ -2693,6 +2927,7 @@ if (import.meta.env && import.meta.env.DEV) {
     pistas, lanes, LANE, bonus, BON,            // novidades: pistas em tela dividida e fase bônus (ver PISTAS_LIGADAS e BONUS_LIGADO)
     musica: MUS,                                // trilha gerada da fase da Sofia (estado)
     ovo,                                        // três chaves e ovo dourado (ver CHAVES_LIGADAS)
+    humano: { buildHuman, poseHuman, HUM },     // personagens com cara de gente (ver PERSONAGENS_LIGADOS)
     keys,
     update, frame, renderFrame,
     get state()    { return state; },

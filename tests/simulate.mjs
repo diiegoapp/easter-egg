@@ -2,6 +2,7 @@
 // Empacota src/main.js com esbuild, troca só o WebGLRenderer por um falso e simula as 5 fases + final,
 // com login por código (fetch falso) e, no fim, o plano B offline (build:single). Uso: npm test
 import { build } from 'esbuild';
+import * as THREE from 'three';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -522,6 +523,60 @@ check(soPistas.pistas && !soPistas.bonus && soPistas.ovo && soPistas.cur === 5 &
 const soChaves = await jogoComChaves({ CHAVES_LIGADAS: false });
 check(soChaves.pistas && soChaves.bonus && !soChaves.ovo && soChaves.cur === 5 && soChaves.final && soChaves.g.ovo.keys.length === 0, 'só CHAVES_LIGADAS desligada: pistas e bônus continuam e o bloco final volta ao cubo');
 check(soPistas.g.bonus.hz.length === 0 && soPistas.g.bonus.char === null && soPistas.g.scene.children.length < G.scene.children.length, 'com BONUS_LIGADO desligada o cenário da Sofia nem é construído');
+
+// personagens com cara de gente (PERSONAGENS_LIGADOS): proporção, rosto, cores, cabelo e as animações
+{
+  const arq = path.join(cache, 'game-gente.mjs'); await empacotar('development', arq);
+  await import(pathToFileURL(arq).href + '?v=' + (++variante));
+  const g = win.__game, passoH = n => { for (let i = 0; i < n; i++) { g.update(dt); g.frame(dt); } };
+  els.rehearsal.listeners.click(); key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
+  passoH(200);
+  const Pp = g.players[0], Mm = g.players[1], rp = Pp.o, rm = Mm.o, rs = g.bonus.char;
+  const lum = hex => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
+  check(rp.human && rm.human && rs.human && rp.kind === 'papai' && rm.kind === 'mamae' && rs.kind === 'sofia', 'os três personagens usam a rig de gente (Papai, Mamãe e Sofia)');
+  check([rp, rm, rs].every(r => r.hipL && r.hipR && r.kneeL && r.kneeR && r.ankleL && r.ankleR && r.shoL && r.shoR && r.elbL && r.elbR && r.torso && r.head && r.pelvis), 'braços e pernas articulados: ombro, cotovelo, quadril, joelho e tornozelo, mais tronco e cabeça');
+  check([rp, rm, rs].every(r => r.head.children.length >= 5 && r.eyes.children.length >= 1 && r.brows.children.length >= 1 && r.mouth.children.length >= 1), 'rosto com olhos, sobrancelhas, nariz e boca');
+  check([rp, rm, rs].every(r => r.dim.cabeca / r.dim.altura < 0.24 && r.dim.altura > 1.3), 'proporção de gente: a cabeça é menos de um quarto da altura (' + [rp, rm, rs].map(r => (r.dim.cabeca / r.dim.altura).toFixed(2)).join(' / ') + '; antes era 0,46)');
+  const altS = rs.dim.altura * rs.g.scale.y;
+  check(rp.dim.altura > rm.dim.altura && rm.dim.altura > altS && altS < rm.dim.altura * 0.9, 'a Sofia é menor que os pais (' + rp.dim.altura.toFixed(2) + ' / ' + rm.dim.altura.toFixed(2) + ' / ' + altS.toFixed(2) + ')');
+  check(lum(rp.info.pele) < lum(rm.info.pele) && lum(rp.info.pele) < lum(rs.info.pele) && lum(rm.info.pele) > 0.35 && lum(rp.info.pele) > 0.3, 'pele: Papai morena média, Mamãe e Sofia mais claras (' + [rp, rm, rs].map(r => r.info.pele).join(' ') + ')');
+  check(lum(rp.info.cabelo) < 0.13 && rp.info.barba === true && !rm.info.barba && !rs.info.barba, 'Papai: cabelo castanho quase preto (' + rp.info.cabelo + ') e barba cheia escura; os outros dois não têm barba');
+  check(rm.info.cachos >= 60 && rm.info.luzes >= 6 && lum(rm.info.cabelo) > 0.18 && lum(rm.info.cabelo) < 0.35, 'Mamãe: cabelo cacheado castanho com luzes douradas (' + rm.info.cachos + ' cachos, ' + rm.info.luzes + ' dourados)');
+  check(!!rs.tail && !rp.tail && !rm.tail && lum(rs.info.cabelo) < 0.16, 'Sofia: rabo de cavalo e cabelo castanho-escuro');
+  check(rm.info.cachos > 0 && new THREE.Box3().setFromObject(rm.head).getSize(new THREE.Vector3()).x > 0.38 && new THREE.Box3().setFromObject(rp.head).getSize(new THREE.Vector3()).y > 0.32, 'cachos e barba dão volume visível à cabeça (reconhecíveis de longe)');
+
+  const pe = r => { r.g.updateMatrixWorld(true); const v = new THREE.Vector3(); return Math.min(r.ankleL.getWorldPosition(v).y, r.ankleR.getWorldPosition(v.clone()).y) - HUM_T - r.g.position.y; };
+  const HUM_T = g.humano.HUM.tornozelo;
+  check(Math.abs(pe(rp)) < 0.03 && Math.abs(pe(rm)) < 0.03, 'parados, os pés tocam o chão (' + pe(rp).toFixed(3) + ')');
+  // andar
+  g.keys.add('KeyW'); passoH(26);
+  const a1 = { l: rp.hipL.rotation.x, r: rp.hipR.rotation.x, bl: rp.shoL.rotation.x, br: rp.shoR.rotation.x, p: pe(rp) };
+  check(Math.abs(a1.l) > 0.15 && Math.sign(a1.l) !== Math.sign(a1.r) && Math.sign(a1.bl) !== Math.sign(a1.l), 'andar: pernas se alternam e os braços balançam ao contrário das pernas');
+  check(Math.abs(a1.p) < 0.03, 'andando, o pé de baixo continua no chão (' + a1.p.toFixed(3) + ')');
+  let kmax = 0, pmin = 9, pmax = -9; for (let i = 0; i < 40; i++) { passoH(1); kmax = Math.max(kmax, rp.kneeL.rotation.x, rp.kneeR.rotation.x); pmin = Math.min(pmin, rp.pelvis.position.y); pmax = Math.max(pmax, rp.pelvis.position.y); }
+  check(kmax > 0.5 && pmax - pmin > 0.03, 'andar: os joelhos dobram (' + kmax.toFixed(2) + ' rad) e o quadril sobe e desce (' + (pmax - pmin).toFixed(2) + ')');
+  g.keys.delete('KeyW'); passoH(40);
+  // pular
+  g.keys.add('Space'); passoH(10);
+  check(!Pp.ground && rp.shoL.rotation.x < -2 && rp.shoR.rotation.x < -2 && Math.abs(rp.kneeL.rotation.x) > 0.3, 'pular: no ar os braços sobem e um joelho dobra');
+  g.keys.delete('Space'); passoH(70);
+  // segurar (○)
+  g.keys.add('KeyE'); passoH(8);
+  check(Pp.ground && Math.abs(rp.shoL.rotation.x + 1.15) < 0.12 && rp.elbL.rotation.x < -0.7 && rp.kneeL.rotation.x > 0.4 && rp.pelvis.position.y < HUM_T + 0.7, 'segurar ○: agacha e estica os braços firmes à frente');
+  g.keys.delete('KeyE'); passoH(10);
+  g.keys.add('ShiftRight'); passoH(8);
+  check(Math.abs(rm.shoL.rotation.x + 1.15) < 0.12, 'segurar ○ também com a Mamãe (cada um com o seu controle)'); g.keys.delete('ShiftRight'); passoH(10);
+  // comemorar (função da pose) e piscar
+  g.humano.poseHuman(rm, { ph: 0, sp: 0, air: false, vy: 0, hold: false, cel: true, t: 1.2 });
+  check(rm.shoL.rotation.x < -2.3 && rm.shoR.rotation.x < -2.3 && rm.shoL.rotation.z < -0.2 && rm.shoR.rotation.z > 0.2 && rm.mouth.scale.y > 2, 'comemorar: braços para o alto abertos em V e boca aberta');
+  let piscou = false, aberto = 0; for (let i = 0; i < 60 * 5; i++) { passoH(1); if (rp.eyes.scale.y < 0.3) piscou = true; else aberto++; }
+  check(piscou && aberto > 200, 'os olhos piscam de vez em quando e ficam abertos o resto do tempo (' + aberto + ' de 300 quadros abertos)');
+  check(Math.abs(g.players[0].o.g.scale.y - 1) < 0.2 && Number.isFinite(rp.pelvis.position.y) && Number.isFinite(rs.pelvis.position.y), 'a pose não gera valores inválidos');
+}
+const semGente = await jogoComChaves({ PERSONAGENS_LIGADOS: false });
+check(!semGente.g.players[0].o.human && !!semGente.g.players[0].o.footL && !semGente.g.bonus.char.human && !!semGente.g.bonus.char.legL && semGente.cur === 5 && semGente.ovo, 'com PERSONAGENS_LIGADOS desligada voltam os bonequinhos de antes e o jogo segue igual (pistas, bônus e ovo)');
+const tudoOff4 = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false, CHAVES_LIGADAS: false, PERSONAGENS_LIGADOS: false });
+check(!tudoOff4.g.players[0].o.human && tudoOff4.cur === 5 && tudoOff4.final && !tudoOff4.naTela, 'com todas as chaves desligadas o jogo é o de antes das novidades');
 
 // jogador de verdade no bônus: analógico sempre para frente e ✕ na frente dos obstáculos; o percurso dura de 45 a 60 s
 {
