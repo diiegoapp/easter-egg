@@ -18,19 +18,21 @@ por um convidado, e fica só na memória da aba.
 
 **Novidades no meio do jogo** (cada uma tem uma constante no topo de `src/main.js`, logo depois de `ZS`, para desligar e voltar ao fluxo antigo):
 - `PISTAS_LIGADAS`: **pistas em tela dividida** entre as fases 2 e 3 (letra E revelada). Papai (tecnologia) à esquerda, Mamãe
-  (**assistência à presidência**: carimbos "URGENTE", canetas de assinatura, pastas "Para assinar", malas de viagem, relógio "O presidente chega em 5 minutos"; só visual e textos, mesmos tamanhos, tempos e dificuldade) à direita, duas câmeras extras (`camL`/`camR`) desenhadas com scissor/viewport; pistas longe do mundo
+  (**viagens/aeroporto**: carimbos de passaporte (`kind` 'passaporte') e placas "Voo atrasado" ('atrasado'), pilhas de malas que desabam (`type` 'papers'), malas com rodinhas ('mala') e carrinhos de bagagem ('carrinho') rolando (`type` 'clip'), relógio "Embarque em 5 minutos"; balcões de check-in, painel de voos, esteiras de bagagem e aviões na decoração; só visual e textos, mesmos tamanhos, tempos e dificuldade) à direita, duas câmeras extras (`camL`/`camR`) desenhadas com scissor/viewport; pistas longe do mundo
   principal (x = ±150). Sem game over: quem cai volta ao último ponto de retorno; quem chega primeiro segura ○ no círculo e
   deixa os obstáculos do outro mais lentos; quando os dois chegam as telas se juntam. Com a tela dividida o mapa de sombras
   do sol cai de 2048 para 1024 (`shadowRes`) e a decoração das pistas é fundida em poucas malhas e não projeta sombra, por fps.
-- `BONUS_LIGADO`: **fase bônus da Sofia** (irmã mais velha) depois da fase 5 e antes do bloco final. Papai e Mamãe saem de cena; a Sofia
-  (avatar e cenário próprios em x = 420, mundo de brinquedos) corre um percurso de 45-60 s em tela cheia: analógico anda, ✕ pula
+- `BONUS_LIGADO`: **fase bônus da Sofia** (irmã mais velha, 11 anos) depois da fase 5 e antes do bloco final. Papai e Mamãe saem de cena; a Sofia
+  (avatar de vôlei com fone no pescoço e rabo de cavalo; cenário próprio em x = 420: quadra de vôlei com palco, caixas de som e luzes) corre um percurso de 45-60 s em tela cheia: analógico anda, ✕ pula
   (botão 0 de qualquer controle; teclado: setas/WASD e Espaço/Enter), sem buracos, bater só empurra, 5 s sem comando e ela segue e
-  pula sozinha (`BON.idle`); passou de 60 s (`BON.cap`) é levada até o fim. No fim estoura com o ✕ os 8 balões que prendem o último
-  bloco. Dados dela na constante `SOFIA` (nome, idade, gosto, cabelo, roupa; em branco = padrão; só o tema de brinquedos existe, a
-  idade define o ritmo). Obstáculos em `bonus.hz` com `type` 'bloco', 'bola', 'piao', 'bambole'.
+  pula sozinha (`BON.idle`); passou de 60 s (`BON.cap`) é levada até o fim. Obstáculos em `bonus.hz` com `type` 'rede' (baixa, só pular), 'bola' (vôlei quicando) e 'disco' (vinil girando).
+  **Notas musicais** em `bonus.notes` (coletar = `bonus.got`++, contador `#snotas`; só bônus, nada depende delas). No fim o ✕ dá uma **cortada**: `popNext` solta uma bola (`bonus.balls`) que voa até o balão e `burstBalloon` estoura (`bonus.bursts`);
+  quando os 8 estouram o último bloco é liberado. **Trilha**: `MUS`/`musicStart`/`musicTick`/`musicStop` sintetizam a música na hora (Web Audio, sem arquivos nem músicas de artistas; não adicione arquivos de áudio). Dados dela na constante `SOFIA` (nome, idade, gosto, cabelo, roupa; só o tema de vôlei e música existe, a
+  idade define o ritmo e o número da camisa).
 - **Revelação**: 1º tempo "É um menino!/É uma menina!" grande; após `NOME_T` (3 s) o sexo encolhe e o nome entra como maior elemento
-  (classe `nome` no `#banner`); após mais `MINI_T` (6 s) o letreiro sobe e encolhe (`mini`). `fitNome` faz o nome de até 24 letras
+  (classe `nome` no `#banner`; `.b3` "Papai e Mamãe, vocês conseguiram!" fica numa linha própria, `display:block`, centralizada abaixo do nome); após mais `MINI_T` (6 s) o letreiro sobe e encolhe (`mini`). `fitNome` faz o nome de até 24 letras
   caber e grava `--fn`, que limita o tamanho do sexo no CSS para ele ficar sempre menor que o nome. Vale também no build offline.
+- **Faixa do início** (`makeBoard('Chá Revelação','Menino ou menina?')` em `buildWorld`, marcada com `userData.placaInicio`): `placaGuard` a esconde (fade) sempre que ela cai dentro de um campo de visão alargado da câmera; antes ela cobria a tela quando um jogador corria na frente do outro e a câmera subia. `resetGame` define `state` antes de `snapCamera()` (senão o R depois da revelação posicionava a câmera como na revelação).
 - `debugSkip` e o atalho de emergência também pulam as pistas e o bônus. Os testes cobrem as duas novidades e cada constante
   desligada (`jogoComChaves` em `tests/simulate.mjs`).
 
@@ -97,7 +99,8 @@ window.__game = {
   scene,     // THREE.Scene
   camera,    // THREE.Camera
   pistas, lanes, LANE,   // pistas em tela dividida (estado, pistas de cada jogador, medidas)
-  bonus, BON,            // fase bônus da Sofia (estado e parâmetros; `bonus.s` é a Sofia, `bonus.hz` os obstáculos)
+  bonus, BON,            // fase bônus da Sofia (estado e parâmetros; `bonus.s` é a Sofia, `bonus.hz` os obstáculos, `bonus.notes` as notas)
+  musica: MUS,           // estado da trilha gerada da fase da Sofia
   keys, update, frame, renderFrame,   // entrada, passo fixo, quadro e desenho (já usados pelos testes)
   get SECRET() { return SECRET; }, get NOME() { return NOME; }, get revealed() { return revealed; },
   get state() { return state; },

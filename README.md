@@ -8,30 +8,39 @@ uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é 
 Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Três novidades entram no meio:
 
 1. **Pistas em tela dividida** (depois da fase 2, quando a letra E é revelada): Papai (pista da tecnologia: bugs, cabos
-   e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista da **assistência à presidência**: carimbos
-   "URGENTE" e canetas de assinatura gigantes, pastas "Para assinar", malas de viagem do presidente rolando e o relógio
-   "O presidente chega em 5 minutos", em meio a telefones tocando, agenda lotada e sala de reunião) à direita, cada um com a sua câmera e sem limite de tempo. Ninguém
+   e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista das **viagens**: carimbos de passaporte e placas
+   "Voo atrasado" gigantes, pilhas de malas que desabam, malas com rodinhas e carrinhos de bagagem rolando e o relógio
+   "Embarque em 5 minutos", em meio a balcões de check-in, painel de voos, esteiras de bagagem e aviões) à direita, cada um com a sua câmera e sem limite de tempo. Ninguém
    perde: quem cai volta ao último ponto de retorno (a faixa no chão a cada 40 m). Quem chegar primeiro segura **○** no
    círculo para deixar os obstáculos do outro mais lentos. Quando os dois chegam, as telas se juntam e o jogo segue
    na fase 3.
 2. **Fase bônus da Sofia** (depois da fase 5, antes do bloco final): "Agora é a vez da Sofia, a irmã mais velha!".
-   Papai e Mamãe saem de cena e a Sofia, com avatar e cenário próprios (mundo de brinquedos), corre um percurso de
-   45 a 60 s, em tela cheia, desviando de blocos de montar, bolas quicando, piões e bambolês. O **analógico** anda e o
-   **✕** pula (qualquer controle ligado; no teclado, setas/WASD e Espaço/Enter). Não há buracos e não dá para perder:
-   bater num brinquedo só empurra um pouco. Se ficar 5 s sem comando, ela segue e pula sozinha (e passou de 1 minuto,
-   é levada até o fim). No fim ela estoura com o **✕** os 8 balões que prendem o último bloco (sem apertar, estoura
-   sozinha). Depois Papai e Mamãe voltam para o bloco final. Os dados dela ficam em `SOFIA` (nome, idade, gosto,
-   cabelo, roupa) no topo de `src/main.js`: em branco vale o padrão (mundo de brinquedos, maria-chiquinha e vestido
-   colorido); hoje só o tema de brinquedos está desenhado e a idade define o ritmo (11 anos: 5,6 m/s).
+   Papai e Mamãe saem de cena e a Sofia (11 anos: uniforme de vôlei, joelheiras, rabo de cavalo e fone no pescoço),
+   numa **quadra de vôlei com palco de show** (caixas de som, luzes que varrem a quadra, telão), corre um percurso de
+   45 a 60 s, em tela cheia, desviando de **redes baixas** (é só pular), **bolas de vôlei quicando** e **discos de vinil
+   girando**. No caminho há **notas musicais** para pegar (♪ n/total no contador; é só bônus, ninguém precisa pegar todas).
+   O **analógico** anda e o **✕** pula (qualquer controle ligado; no teclado, setas/WASD e Espaço/Enter). Não há buracos e
+   não dá para perder: bater só empurra um pouco. Se ficar 5 s sem comando, ela segue e pula sozinha (e passou de 1 minuto,
+   é levada até o fim). No fim ela dá **cortadas** com o **✕** (uma por apertada) e cada bola estoura um dos 8 balões que
+   prendem o último bloco (sem apertar, ela corta sozinha). Depois Papai e Mamãe voltam para o bloco final. A **trilha
+   sonora é original e gerada pelo próprio jogo** (Web Audio: bumbo, palma, chimbal, baixo, arpejo e melodia em Lá menor,
+   116 bpm; nenhum arquivo de áudio nem música de artista) e para quando a fase acaba. Os dados dela ficam em `SOFIA`
+   (nome, idade, gosto, cabelo, roupa) no topo de `src/main.js`; hoje só o tema de vôlei e música está desenhado
+   (o número da camisa vem da idade, que também define o ritmo; 11 anos: 5,6 m/s).
 3. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
-   o nome do bebê entra como o maior elemento da tela; mais uns 6 s e o letreiro sobe e encolhe (no topo o nome também
+   o nome do bebê entra como o maior elemento da tela, com "Papai e Mamãe, vocês conseguiram!" numa linha só dela,
+   centralizada logo abaixo do nome; mais uns 6 s e o letreiro sobe e encolhe (no topo o nome também
    é maior que o sexo). Um nome de 24 letras sempre cabe na largura da tela. Vale também no build offline.
+
+Além disso, a faixa grande "Chá Revelação / Menino ou menina?" do início fica escondida sempre que entra no campo de
+visão da câmera (acontecia quando um jogador corria na frente do outro e a câmera subia): ela nunca fica entre a câmera
+e os jogadores, nem depois de reiniciar com **R** (`placaGuard` em `src/main.js`).
 
 **Para desligar** qualquer uma e voltar ao fluxo anterior, mude a constante no topo de `src/main.js` (logo depois de
 `ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas) e/ou `BONUS_LIGADO = false` (sem o bônus). Com a
-constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD,
-1366x768: ~45-50 fps nas pistas contra ~58 no jogo normal; as sombras usam um mapa menor enquanto as telas estão
-divididas). A fase da Sofia roda a 60 fps nessa mesma placa, em 1366x768 e em 1920x1080 (uma câmera só).
+constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD, em 24/12/2026, com a máquina de desenvolvimento
+ocupada: o jogo normal fica em ~40 fps em 1366x768 e ~39 em 1920x1080, igual à versão anterior; as sombras usam um mapa
+menor enquanto as telas estão divididas). A fase da Sofia (uma câmera só) mede ~50-60 fps em 1366x768 e ~44-54 fps em 1920x1080.
 
 ## Como o segredo funciona
 

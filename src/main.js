@@ -56,9 +56,9 @@ const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
 // Novidades: cada uma tem uma chave. Trocando para false o jogo volta à versão anterior, sem mexer em mais nada.
 const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
 const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
-// Dados da Sofia. Campo vazio = padrão: "gosta" vazio -> mundo de brinquedos; "cabelo" e "roupa" vazios -> maria-chiquinha e vestido colorido.
-// (Só o tema padrão está desenhado. A idade ajusta o ritmo da Sofia: até 7 anos mais devagar, 11 anos é o ritmo normal.)
-const SOFIA = { nome: 'Sofia', idade: 11, gosta: '', cabelo: '', roupa: '' };
+// Dados da Sofia (11 anos): gosta de vôlei e música; rabo de cavalo; uniforme de vôlei com joelheiras e fone no pescoço.
+// (Só esse tema está desenhado; o número da camisa vem da idade, que também ajusta o ritmo: até 7 anos mais devagar, 11 é o normal.)
+const SOFIA = { nome: 'Sofia', idade: 11, gosta: 'vôlei e música', cabelo: 'rabo de cavalo', roupa: 'uniforme de vôlei, joelheiras e fone no pescoço' };
 const KB = {
   wasd:   { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', jump: 'Space', hold: 'KeyE', label: 'TECLADO 1 (WASD)' },
   arrows: { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', jump: 'Enter', hold: 'ShiftRight', label: 'TECLADO 2 (SETAS)' }
@@ -160,7 +160,7 @@ const THEME = {
   lav:   { top: '#c4b0ff', side: '#8f7fc9' },
   gate:  { top: '#ffb454', side: '#ff9f2e' },
   tech:  { top: '#22345c', side: '#10182e' },     // pista do Papai (tecnologia)
-  admin: { top: '#f3ead7', side: '#b89a6a' }      // pista da Mamãe (assistência à presidência)
+  admin: { top: '#d9e2ee', side: '#8a98ad' }      // pista da Mamãe (viagens)
 };
 function addSolid(o) {
   const t = o.t || 1, th = THEME[o.theme || 'grass'], top = o.top || 0;
@@ -330,7 +330,7 @@ function buildWorld() {
     g.position.set(signX[k], 0, ZS[k] - 1.5); scene.add(g);
   });
   const banner = makeBoard('Chá Revelação', 'Menino ou menina?', 14, 4.2);
-  banner.position.set(0, 10.5, -12); scene.add(banner);
+  banner.position.set(0, 10.5, -12); scene.add(banner); startBanner = banner; banner.userData.placaInicio = true;
   [-7.2, 7.2].forEach(x => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 10.4, 8), lam('#a9855c')); p.position.set(x, 5.2, -12.2); scene.add(p); });
 
   const ABC = 'BEBÊ'.split(''), cols = ['#ffd23f', '#ff6b6b', '#3ddc97', '#a45ee0', '#ff8a3d', '#2ec4b6'];
@@ -478,8 +478,72 @@ const sfx = {
   pip: () => { tone(880, .06, 'square', .04); tone(1320, .1, 'square', .04, null, .06); },
   open: () => { tone(220, .5, 'sawtooth', .05, 440); tone(330, .5, 'square', .04, 660, .2); },
   boom: () => { noise(.7, .22); tone(70, .6, 'sine', .3, 30); },
-  pop: () => { noise(.12, .2); tone(520, .09, 'square', .05, 1300); }
+  pop: () => { noise(.12, .2); tone(520, .09, 'square', .05, 1300); },
+  nota: n => { const f = [784, 880, 988, 1175, 1319][n % 5]; tone(f, .09, 'triangle', .07); tone(f * 2, .16, 'sine', .04, null, .05); },
+  spike: () => { noise(.1, .24); tone(900, .14, 'sawtooth', .06, 180); }
 };
+/* ---- trilha original da fase da Sofia: sintetizada na hora (osciladores e ruído), sem arquivos e sem músicas de artistas.
+   116 bpm, Lá menor (Am-F-C-G): bumbo, palma, chimbal, baixo sincopado, arpejo e melodia em 16 compassos (4 de introdução, depois repete só a parte com melodia). ---- */
+const MUS = { bpm: 116, on: false, step: 0, next: 0, t0: 0, bus: null, nbuf: null };
+const mHz = m => 440 * Math.pow(2, (m - 69) / 12);
+const M_ACORDE = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];     // Am F C G (tríades)
+const M_BAIXO = [45, 41, 48, 43];
+const M_X = [[76, 0, 72, 76, 79, 0, 76, 72], [77, 0, 72, 77, 81, 0, 77, 72], [79, 0, 76, 79, 84, 0, 79, 76], [79, 0, 74, 79, 83, 0, 79, 74]];   // melodia, 8 colcheias por compasso (0 = pausa)
+const M_Y = [[81, 0, 79, 76, 72, 0, 76, 79], [77, 0, 81, 84, 81, 0, 77, 72], [79, 76, 72, 76, 79, 0, 84, 0], [83, 0, 79, 74, 79, 0, 83, 86]];
+function mTom(f, t, d, type, v, f2) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g); g.connect(MUS.bus); o.start(t); o.stop(t + d + 0.03);
+}
+function mRuido(t, d, v, tipo, f) {                       // ruído filtrado: chimbal (passa-alta) e palma (passa-faixa)
+  const s = AC.createBufferSource(), flt = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = MUS.nbuf; flt.type = tipo; flt.frequency.value = f;
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  s.connect(flt); flt.connect(g); g.connect(MUS.bus); s.start(t); s.stop(t + d + 0.03);
+}
+function musicStart() {
+  if (!AC || MUS.on) return;
+  try {
+    if (!MUS.nbuf) { const n = AC.sampleRate | 0, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; MUS.nbuf = b; }
+    const g = AC.createGain(), t = AC.currentTime;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.8, t + 1.2);
+    if (AC.createDynamicsCompressor) { const c = AC.createDynamicsCompressor(); g.connect(c); c.connect(AC.destination); } else g.connect(AC.destination);
+    MUS.bus = g; MUS.step = 0; MUS.t0 = MUS.next = t + 0.12; MUS.on = true;
+  } catch (e) { MUS.on = false; }
+}
+function musicStop() {
+  if (!MUS.on) return;
+  MUS.on = false;
+  try { const g = MUS.bus.gain, t = AC.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value || 0.8, t); g.linearRampToValueAtTime(0.0001, t + 0.7); } catch (e) { /* sem áudio */ }
+}
+function musicPasso(i, t) {                               // um passo = uma semicolcheia
+  const bar = Math.floor(i / 16), s = i % 16, b = bar < 16 ? bar : 4 + (bar - 16) % 12, ci = b % 4, ac = M_ACORDE[ci];
+  if (s % 4 === 0) mTom(150, t, 0.16, 'sine', 0.55, 45);                                   // bumbo
+  if (s === 10 && bar % 2) mTom(150, t, 0.14, 'sine', 0.4, 45);
+  if (s === 4 || s === 12) { mRuido(t, 0.14, 0.22, 'bandpass', 1500); mTom(190, t, 0.08, 'triangle', 0.1, 130); }   // palma
+  if (b >= 2) { if (s % 4 === 2) mRuido(t, 0.09, 0.07, 'highpass', 7000); else if (s % 2) mRuido(t, 0.03, 0.03, 'highpass', 8000); }   // chimbal
+  if (s === 0 || s === 3 || s === 6 || s === 10 || s === 12) { const f = mHz(M_BAIXO[ci]); mTom(f, t, 0.2, 'triangle', 0.3); mTom(f * 2, t, 0.1, 'sine', 0.07); }   // baixo
+  if (b >= 2) mTom(mHz(ac[[0, 1, 2, 1][s % 4]] + 12), t, 0.09, 'square', 0.016);           // arpejo
+  if (s === 0) ac.forEach(m => mTom(mHz(m), t, 2.0, 'triangle', 0.035));                   // acorde (pad)
+  if (b >= 4 && s % 2 === 0) {
+    const m = (b < 8 || b >= 12 ? M_X : M_Y)[ci][s / 2];
+    if (m) { mTom(mHz(m), t, 0.2, 'square', 0.03); mTom(mHz(m + 12), t, 0.12, 'sine', 0.012); }
+  }
+}
+function musicTick() {                                    // chamada a cada passo do jogo: agenda a música um pouco à frente do relógio do áudio
+  if (!MUS.on || !AC) return;
+  try {
+    const passo = 60 / MUS.bpm / 4, agora = AC.currentTime;
+    if (MUS.next < agora - 0.5) { MUS.next = agora + 0.05; }                                // a aba ficou parada: recomeça sem tentar recuperar o atraso
+    for (let n = 0; n < 8 && MUS.next < agora + 0.25; n++) { musicPasso(MUS.step, MUS.next); MUS.step++; MUS.next += passo; }
+  } catch (e) { MUS.on = false; }
+}
+function musicBeat() {                                    // posição em tempos (4 por compasso) para o palco pulsar no ritmo; sem áudio usa o relógio do jogo
+  return MUS.on && AC ? Math.max(0, (AC.currentTime - MUS.t0) * MUS.bpm / 60) : T * MUS.bpm / 60;
+}
+
 
 /* =========================================================
    ENTRADA (teclado + controles)
@@ -658,9 +722,9 @@ function resetGame(next) {
     p.safe = { x: p.x, y: 0, z: p.z }; p.px = p.x; p.pz = p.z;
   });
   $('banner').classList.remove('on'); $('banner').classList.remove('mini'); $('banner').classList.remove('nome'); $('vig').style.opacity = 0;
+  state = next;                                         // o estado novo vale antes de posicionar a câmera (com o estado velho, o R depois da revelação posicionava a câmera como na revelação)
   buildSlots();
-  snapCamera();
-  state = next;
+  snapCamera(); placaA = 1;
   if (next === 'countdown') { cdT = 3; lastN = 4; }
 }
 function respawn(p, i) {
@@ -1013,16 +1077,15 @@ function laneTex(kind) {
     g.strokeStyle = 'rgba(80,210,255,.7)'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
     g.lineWidth = 2; g.beginPath(); g.moveTo(64, 2); g.lineTo(64, 40); g.lineTo(90, 64); g.lineTo(126, 64); g.moveTo(2, 64); g.lineTo(38, 64); g.lineTo(64, 90); g.lineTo(64, 126); g.stroke();
     g.fillStyle = 'rgba(80,210,255,.9)'; [[64, 40], [90, 64], [38, 64], [64, 90]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); });
-  } else {                                                       // mármore da sala da presidência: lajotas claras com filete dourado
-    g.fillStyle = '#f3ead7'; g.fillRect(0, 0, 128, 128);
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(6, 6, 116, 116);
-    g.strokeStyle = 'rgba(150,140,120,.3)'; g.lineWidth = 2;
-    for (const [x1, y1, x2, y2] of [[10, 30, 70, 8], [40, 120, 118, 70], [4, 90, 50, 60]]) { g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo((x1 + x2) / 2 + 12, (y1 + y2) / 2 - 10, x2, y2); g.stroke(); }
-    g.strokeStyle = '#c9a24a'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
+  } else {                                                       // terminal do aeroporto: lajotas cinza-azuladas com rejunte claro e filete azul
+    g.fillStyle = '#d9e2ee'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(6, 6, 116, 116);
+    g.fillStyle = 'rgba(110,130,165,.18)'; for (let i = 0; i < 28; i++) g.fillRect((i * 53) % 118 + 4, (i * 37) % 118 + 4, 3, 3);   // pintinhas de granilite
+    g.strokeStyle = '#1f6fb2'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
   }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
 }
-let BSOD_TEX = null, CLOCK_TEX = null, URG_FACE = null, URG_MARK = null, TINTA_TEX = null, AGENDA_TEX = null;
+let BSOD_TEX = null, CLOCK_TEX = null, PASS_FACE = null, PASS_MARK = null, ATRASO_FACE = null, ATRASO_MARK = null, PAINEL_TEX = null;
 function bsodTex() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 192;
   const g = c.getContext('2d'); g.fillStyle = '#0b57d0'; g.fillRect(0, 0, 256, 192);
@@ -1032,40 +1095,63 @@ function bsodTex() {
 }
 function clockTex() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'); g.fillStyle = '#fff8e8'; g.beginPath(); g.arc(128, 128, 124, 0, 7); g.fill();
-  g.strokeStyle = '#d63a3a'; g.lineWidth = 12; g.stroke();
-  g.strokeStyle = '#2b2540'; g.lineWidth = 6;
+  const g = c.getContext('2d'); g.fillStyle = '#f4f8ff'; g.beginPath(); g.arc(128, 128, 124, 0, 7); g.fill();
+  g.strokeStyle = '#1f6fb2'; g.lineWidth = 12; g.stroke();
+  g.strokeStyle = '#14233f'; g.lineWidth = 6;
   for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; g.beginPath(); g.moveTo(128 + Math.sin(a) * 100, 128 - Math.cos(a) * 100); g.lineTo(128 + Math.sin(a) * 116, 128 - Math.cos(a) * 116); g.stroke(); }
-  g.fillStyle = '#2b2540'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '700 22px Fredoka, system-ui, sans-serif'; g.fillText('O PRESIDENTE', 128, 142); g.fillText('CHEGA EM', 128, 168);
-  g.fillStyle = '#d63a3a'; g.font = '700 30px Fredoka, system-ui, sans-serif'; g.fillText('5 MINUTOS', 128, 198);
+  g.fillStyle = '#14233f'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 25px Fredoka, system-ui, sans-serif'; g.fillText('EMBARQUE EM', 128, 156);
+  g.fillStyle = '#e8700a'; g.font = '700 34px Fredoka, system-ui, sans-serif'; g.fillText('5 MINUTOS', 128, 194);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; t.center.set(0.5, 0.5); t.rotation = CLOCK_ROT; return t;
 }
 const CLOCK_ROT = Math.PI / 2;                         // a tampa do cilindro vem com a imagem deitada: gira para o texto ficar em pé para a câmera
-function urgenteTex(rubber) {                          // rubber = a face do carimbo (fundo vermelho); senão a marca que ele deixa no chão
+function passaporteTex(rubber) {                       // rubber = a face do carimbo de passaporte (fundo azul); senão a marca que ele deixa no chão
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'), cor = rubber ? '#cc2f2f' : '#ffffff';
-  if (rubber) { g.fillStyle = '#cc2f2f'; g.fillRect(0, 0, 256, 256); }
-  g.strokeStyle = rubber ? '#ffe9e0' : '#ffffff'; g.lineWidth = 14; g.strokeRect(20, 60, 216, 136);
-  g.fillStyle = rubber ? '#ffe9e0' : '#ffffff'; g.font = '700 44px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('URGENTE', 128, 130);
+  const g = c.getContext('2d'), cor = rubber ? '#ffe9c4' : '#ffffff';
+  if (rubber) { g.fillStyle = '#1f3a73'; g.fillRect(0, 0, 256, 256); }
+  g.strokeStyle = cor; g.fillStyle = cor; g.lineWidth = 12; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
+  g.lineWidth = 4; g.beginPath(); g.arc(128, 128, 94, 0, 7); g.stroke();
+  g.beginPath(); g.ellipse(128, 60, 5, 19, 0, 0, 7); g.fill();                                              // aviãozinho
+  g.beginPath(); g.moveTo(128, 54); g.lineTo(158, 70); g.lineTo(98, 70); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(128, 76); g.lineTo(140, 84); g.lineTo(116, 84); g.closePath(); g.fill();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 22px Fredoka, system-ui, sans-serif'; g.fillText('ALFÂNDEGA', 128, 104);
+  g.font = '700 40px Fredoka, system-ui, sans-serif'; g.fillText('CHEGADA', 128, 140);
+  g.font = '700 21px Fredoka, system-ui, sans-serif'; g.fillText('27 DEZ 2026', 128, 178);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
-function tintaTex() {                                  // mancha de tinta com uma assinatura rabiscada
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 118, 0, 7); g.fill();
-  g.fillStyle = '#1b2a5e'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill();
-  g.strokeStyle = '#ffffff'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(52, 150); g.bezierCurveTo(70, 90, 90, 180, 112, 120); g.bezierCurveTo(124, 90, 136, 170, 160, 118); g.bezierCurveTo(172, 96, 188, 150, 206, 128); g.stroke();
+function atrasoTex() {                                 // placa "Voo atrasado" do painel de embarque
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#0f2347'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#ffb300'; g.lineWidth = 12; g.strokeRect(8, 8, 496, 240);
+  g.strokeStyle = '#ffb300'; g.lineWidth = 12; g.beginPath(); g.arc(92, 128, 56, 0, 7); g.stroke();          // relógio
+  g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(92, 128); g.lineTo(92, 92); g.moveTo(92, 128); g.lineTo(118, 140); g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = '700 78px Fredoka, system-ui, sans-serif'; g.fillText('VOO', 322, 88);
+  g.fillStyle = '#ffb300'; g.font = '700 74px Fredoka, system-ui, sans-serif'; g.fillText('ATRASADO', 322, 168);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
-function agendaTex() {                                 // agenda lotada: a semana toda cheia de compromissos
-  const c = document.createElement('canvas'); c.width = 256; c.height = 320;
-  const g = c.getContext('2d'); g.fillStyle = '#fffdf5'; g.fillRect(0, 0, 256, 320);
-  g.fillStyle = '#8b2635'; g.fillRect(0, 0, 256, 44); g.fillStyle = '#ffffff'; g.font = '700 26px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('AGENDA LOTADA', 128, 24);
-  const ev = [['#ff8a3d', 'Reunião'], ['#4aa3ff', 'Assinar'], ['#3ddc97', 'Viagem'], ['#ffd23f', 'Ligar'], ['#a45ee0', 'Evento'], ['#ff5a5f', 'Urgente'], ['#2ec4b6', 'Almoço']];
-  for (let d = 0; d < 5; d++) for (let h = 0; h < 6; h++) {
-    const e = ev[(d * 3 + h * 2) % ev.length], x = 6 + d * 49, y = 54 + h * 43;
-    g.fillStyle = e[0]; g.fillRect(x, y, 45, 39); g.fillStyle = '#ffffff'; g.font = '700 10px Fredoka, system-ui, sans-serif'; g.fillText(e[1], x + 22, y + 20);
-  }
+function atrasoMarcaTex() {                            // aviso no chão: quadrado de atenção (sai amarelo pela cor do material)
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
+  g.save(); g.beginPath(); g.rect(0, 0, 256, 256); g.rect(36, 36, 184, 184); g.clip('evenodd');
+  g.strokeStyle = '#1b1b24'; g.lineWidth = 22; for (let i = -256; i < 512; i += 46) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 256, 256); g.stroke(); }
+  g.restore();
+  g.fillStyle = '#1b1b24'; g.font = '700 150px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 128, 136);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function painelTex() {                                 // painel de voos do aeroporto
+  const c = document.createElement('canvas'); c.width = 512; c.height = 384;
+  const g = c.getContext('2d'); g.fillStyle = '#0c1320'; g.fillRect(0, 0, 512, 384);
+  g.fillStyle = '#ffd23f'; g.fillRect(0, 0, 512, 52); g.fillStyle = '#0c1320'; g.font = '700 34px Fredoka, system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('PARTIDAS', 18, 28);
+  g.textAlign = 'right'; g.font = '600 20px Fredoka, system-ui, sans-serif'; g.fillText('DEPARTURES', 494, 28);
+  const lin = [['PARIS', '14:20', 'B12', 'EMBARCANDO', '#3ddc97'], ['ROMA', '14:45', 'A03', 'ATRASADO', '#ff5a5f'], ['LISBOA', '15:10', 'C07', 'NO HORÁRIO', '#3ddc97'], ['TÓQUIO', '15:30', 'D01', 'ATRASADO', '#ff5a5f'],
+    ['ORLANDO', '16:00', 'B05', 'EMBARCANDO', '#3ddc97'], ['MADRI', '16:20', 'A11', 'CHECK-IN', '#ffd23f'], ['LONDRES', '17:05', 'C02', 'ATRASADO', '#ff5a5f'], ['CANCÚN', '17:40', 'D09', 'NO HORÁRIO', '#3ddc97']];
+  g.font = '700 24px Fredoka, system-ui, sans-serif';
+  lin.forEach(([d, h, p, s, cor], i) => {
+    const y = 80 + i * 36; g.fillStyle = i % 2 ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,0)'; g.fillRect(0, y - 17, 512, 34);
+    g.fillStyle = '#ffd23f'; g.textAlign = 'left'; g.fillText(d, 18, y); g.fillText(h, 190, y); g.fillText(p, 280, y);
+    g.fillStyle = cor; g.textAlign = 'right'; g.fillText(s, 496, y);
+  });
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
 
@@ -1077,11 +1163,11 @@ function laneFloors(L) {
     const tex = laneTex(L.i); tex.repeat.set(w / 4, d / 4);
     s.mesh.material[2] = new THREE.MeshLambertMaterial({ map: tex });
   }
-  [-1, 1].forEach(sg => { const r = addSolid({ x: L.x0 + sg * (LANE.w / 2 + 0.25), z: zc, w: 0.5, d: LANE.n * LANE.sec, top: 1.0, t: 1.0, theme: th }); r.mesh.material = lam(L.i ? '#8b2635' : '#2ec4ff'); });
+  [-1, 1].forEach(sg => { const r = addSolid({ x: L.x0 + sg * (LANE.w / 2 + 0.25), z: zc, w: 0.5, d: LANE.n * LANE.sec, top: 1.0, t: 1.0, theme: th }); r.mesh.material = lam(L.i ? '#1f6fb2' : '#2ec4ff'); });
 }
 function laneDecor(L) {
   const n0 = scene.children.length;
-  const x0 = L.x0, c = L.i ? '#b02a3d' : '#2ec4ff', tema = L.i ? ['Assistência à Presidência', 'Assinaturas, malas e prazos'] : ['Pista da Tecnologia', 'Bugs, cabos e telas azuis'];
+  const x0 = L.x0, c = L.i ? '#1f6fb2' : '#2ec4ff', tema = L.i ? ['Pista das Viagens', 'Passaporte, malas e embarque'] : ['Pista da Tecnologia', 'Bugs, cabos e telas azuis'];
   for (let s = 1; s < LANE.n; s++) {                                   // arcos de ponto de retorno
     const z = LANE.z0 - s * LANE.sec;
     [-1, 1].forEach(sg => pbox(null, 0.35, 4.4, 0.35, c, x0 + sg * 4.7, 2.2, z));
@@ -1097,7 +1183,7 @@ function laneDecor(L) {
   const r = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.1, 8, 48), lam('#ffffff')); r.rotation.x = Math.PI / 2; r.position.set(x0, 0.17, LANE.finZ); scene.add(r);
   const lab = makeLabel('Segure ○ aqui', c, 3.4, 0.85); lab.position.set(x0, 2.9, LANE.finZ); scene.add(lab);
   const grupos = new Map();                                            // decoração fixa: uma malha por material (poucas chamadas de desenho nas duas câmeras)
-  const HANDSET = lam('#d63a3a'), ARCS = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, fog: false }), agendas = [];
+  const PISCA = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, fog: false }), paineis = [];
   const junta = (mat, geo) => { if (!grupos.has(mat)) grupos.set(mat, []); grupos.get(mat).push(geo); };
   const gbox = (mat, w, h, d, x, y, z) => junta(mat, new THREE.BoxGeometry(w, h, d).translate(x, y, z));
   for (let k = 0, z = -10; z > LANE.zEnd + 4; k++, z -= 14) [-1, 1].forEach(sg => {   // racks de servidor / arquivos de escritório ao longo da pista
@@ -1105,30 +1191,64 @@ function laneDecor(L) {
     if (L.i === 0) {
       const hgt = 3.2 + (k % 3) * 0.5; gbox(lam('#1d2440'), 1.6, hgt, 1.6, gx, hgt / 2, gz);
       for (let j = 0; j < 4; j++) gbox(led((k + j) % 3 ? '#3ddc97' : '#ffd23f'), 0.12, 0.12, 0.12, gx - sg * 0.82, 0.7 + j * 0.6, gz + 0.45);
-    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 0) {                      // mesa com telefone TOCANDO (o fone treme e as ondinhas piscam)
-      gbox(lam('#8a5a35'), 2.4, 0.2, 1.2, gx, 1.05, gz); [-1, 1].forEach(q => gbox(lam('#6b4423'), 0.18, 1.0, 1.0, gx + q * 1.05, 0.5, gz));
-      gbox(lam('#1d1d26'), 0.7, 0.16, 0.5, gx, 1.23, gz); gbox(lam('#2b3a55'), 0.8, 0.8, 0.8, gx, 0.45, gz + 1.5);
-      junta(HANDSET, new THREE.BoxGeometry(0.75, 0.13, 0.17).translate(gx, 1.38, gz));
-      for (const r of [0.45, 0.8]) junta(ARCS, new THREE.TorusGeometry(r, 0.04, 6, 14, Math.PI / 2).rotateZ(Math.PI / 4).translate(gx, 1.5, gz));
-    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 1) {                      // quadro com a agenda lotada
-      AGENDA_TEX = AGENDA_TEX || agendaTex();
-      gbox(lam('#6b4423'), 0.16, 3.2, 0.16, gx - 1.1, 1.6, gz); gbox(lam('#6b4423'), 0.16, 3.2, 0.16, gx + 1.1, 1.6, gz);
-      const q = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.0), new THREE.MeshBasicMaterial({ map: AGENDA_TEX, fog: false })); q.position.set(gx, 2.3, gz + 0.12); agendas.push(q);
-    } else {                                                            // estante de arquivos da presidência
-      gbox(lam('#7a2f3a'), 1.8, 2.6, 1.0, gx, 1.3, gz);
-      for (let j = 0; j < 3; j++) { gbox(lam('#5e222c'), 1.5, 0.7, 0.08, gx, 0.5 + j * 0.8, gz + 0.5); gbox(lam('#d4af37'), 0.5, 0.08, 0.1, gx, 0.5 + j * 0.8, gz + 0.55); }
+    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 0) {                      // balcão de check-in com balança e luzes piscando
+      gbox(lam('#e9eef5'), 2.6, 1.1, 1.0, gx, 0.55, gz); gbox(lam('#1f6fb2'), 2.7, 0.12, 1.1, gx, 1.16, gz);
+      gbox(lam('#1d1d26'), 0.8, 0.5, 0.08, gx - 0.7, 1.55, gz); gbox(lam('#1d1d26'), 0.1, 0.3, 0.1, gx - 0.7, 1.33, gz);
+      gbox(lam('#9aa0a8'), 0.9, 0.1, 0.7, gx + 0.5, 1.27, gz); gbox(lam(['#d63a3a', '#2f9e6b', '#8e4fd1'][k % 3]), 0.6, 0.45, 0.4, gx + 0.5, 1.55, gz);
+      [-1, 1].forEach(q => gbox(lam('#3a3f4a'), 0.12, 3.2, 0.12, gx + q * 1.2, 1.6, gz + 0.2)); gbox(lam('#1f6fb2'), 2.6, 0.55, 0.12, gx, 3.0, gz + 0.2);
+      for (const q of [-0.8, 0.8]) junta(PISCA, new THREE.BoxGeometry(0.5, 0.12, 0.14).translate(gx + q, 3.0, gz + 0.3));
+    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 1) {                      // painel de voos
+      PAINEL_TEX = PAINEL_TEX || painelTex();
+      gbox(lam('#3a3f4a'), 0.16, 3.4, 0.16, gx - 1.5, 1.7, gz); gbox(lam('#3a3f4a'), 0.16, 3.4, 0.16, gx + 1.5, 1.7, gz); gbox(lam('#14161c'), 3.4, 2.6, 0.12, gx, 2.4, gz + 0.05);
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.4), new THREE.MeshBasicMaterial({ map: PAINEL_TEX, fog: false })); q.position.set(gx, 2.4, gz + 0.13); paineis.push(q);
+    } else {                                                            // pilha de malas e carrinho de bagagem de enfeite
+      [['#d63a3a', 0, 0], ['#1f6fb2', 0.1, 1], ['#2f9e6b', -0.05, 2]].forEach(([cor, dx, j]) => { gbox(lam(cor), 1.6 - j * 0.15, 0.55, 1.0, gx + dx, 0.28 + j * 0.57, gz); gbox(lam('#d4af37'), 1.64 - j * 0.15, 0.08, 1.04, gx + dx, 0.28 + j * 0.57, gz); });
+      const cx = gx + sg * 2.4;
+      gbox(lam('#9aa0a8'), 1.3, 0.08, 0.9, cx, 0.4, gz); gbox(lam('#9aa0a8'), 0.08, 0.9, 0.08, cx - sg * 0.6, 0.85, gz - 0.4); gbox(lam('#9aa0a8'), 0.08, 0.9, 0.08, cx - sg * 0.6, 0.85, gz + 0.4); gbox(lam('#9aa0a8'), 0.08, 0.08, 0.9, cx - sg * 0.6, 1.3, gz);
+      gbox(lam('#ff8a3d'), 0.7, 0.45, 0.6, cx + sg * 0.1, 0.68, gz); for (const q of [-0.35, 0.35]) for (const r of [-0.35, 0.35]) gbox(lam('#1d1d26'), 0.14, 0.14, 0.14, cx + q, 0.25, gz + r);
     }
   });
-  if (L.i === 1) {                                                      // salas de reunião de vidro ao lado da pista
-    const vidro = new THREE.MeshLambertMaterial({ color: 0xbfe3f5, transparent: true, opacity: 0.3, depthWrite: false });
-    [[-50, -1], [-135, 1], [-215, -1]].forEach(([cz, sg]) => {
-      const cx = x0 + sg * 15, vs = [];
-      vs.push(new THREE.BoxGeometry(0.1, 3.2, 9).translate(cx + sg * 4, 1.6, cz), new THREE.BoxGeometry(8, 3.2, 0.1).translate(cx, 1.6, cz - 4.5), new THREE.BoxGeometry(8, 3.2, 0.1).translate(cx, 1.6, cz + 4.5));
-      vs.forEach(v => junta(vidro, v));
-      [[-4, -4.5], [4, -4.5], [-4, 4.5], [4, 4.5]].forEach(([dx, dz]) => gbox(lam('#3a3f4a'), 0.2, 3.3, 0.2, cx + dx, 1.65, cz + dz));
-      gbox(lam('#6b4423'), 4.4, 0.18, 1.8, cx, 1.0, cz); gbox(lam('#4a2f18'), 0.3, 1.0, 1.4, cx - 1.7, 0.5, cz); gbox(lam('#4a2f18'), 0.3, 1.0, 1.4, cx + 1.7, 0.5, cz);
-      for (let j = 0; j < 3; j++) [-1, 1].forEach(q => gbox(lam('#2b3a55'), 0.7, 0.9, 0.7, cx - 1.4 + j * 1.4, 0.45, cz + q * 1.5));
-      const pl = makeBoard('Sala de reunião', 'Reunião em andamento', 4.2, 1.4); pl.position.set(cx, 4.2, cz + 4.7); scene.add(pl);
+  if (L.i === 1) {                                                      // aeroporto: aviões no pátio, avião no céu e esteiras de bagagem ao lado do terminal
+    const bco = lam('#f5f7fa'), azul = lam('#1f6fb2'), jan = lam('#26334d'), mot = lam('#8d96a3');
+    const aviaoPartes = () => {                                         // [material, geometria] de um avião com o nariz virado para -z
+      const P = [];
+      P.push([bco, new THREE.CylinderGeometry(1.7, 1.7, 14, 16).rotateX(Math.PI / 2).translate(0, 3.0, 0)]);
+      P.push([bco, new THREE.SphereGeometry(1.7, 16, 12).scale(1, 1, 1.6).translate(0, 3.0, -7)]);
+      P.push([bco, new THREE.ConeGeometry(1.7, 5, 16).rotateX(Math.PI / 2).translate(0, 3.25, 9.5)]);
+      P.push([azul, new THREE.CylinderGeometry(1.74, 1.74, 0.9, 16).rotateX(Math.PI / 2).translate(0, 3.0, -2.5)]);
+      P.push([bco, new THREE.BoxGeometry(17, 0.28, 3.2).translate(0, 2.6, 0.8)]);
+      P.push([azul, new THREE.BoxGeometry(0.3, 3.4, 2.4).translate(0, 5.4, 8.6)]);
+      P.push([bco, new THREE.BoxGeometry(6, 0.2, 1.6).translate(0, 3.6, 8.9)]);
+      for (const ex of [-4.8, 4.8]) P.push([mot, new THREE.CylinderGeometry(0.8, 0.8, 2.6, 12).rotateX(Math.PI / 2).translate(ex, 2.0, -0.2)]);
+      for (let i = 0; i < 9; i++) for (const s of [-1, 1]) P.push([jan, new THREE.BoxGeometry(0.06, 0.4, 0.55).translate(s * 1.72, 3.5, -4.8 + i * 1.15)]);
+      P.push([jan, new THREE.BoxGeometry(2.0, 0.55, 0.6).translate(0, 3.6, -8.3)]);
+      return P;
+    };
+    [[-1, -40], [1, -110], [-1, -175], [1, -235]].forEach(([sg, cz]) => aviaoPartes().forEach(([mat, geo]) => { geo.scale(1.4, 1.4, 1.4).translate(x0 + sg * 33, 0, cz); junta(mat, geo); }));
+    const voo = new THREE.Group(), vp = new Map();                      // o avião que cruza o céu
+    aviaoPartes().forEach(([mat, geo]) => { if (!vp.has(mat)) vp.set(mat, []); vp.get(mat).push(geo.scale(1.6, 1.6, 1.6)); });
+    vp.forEach((gs, mat) => { voo.add(new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat)); gs.forEach(q => q.dispose()); });
+    voo.position.set(x0 - 13, 23, 60); scene.add(voo);                  // começa na pista (fora do mundo principal): sem isso ele ficaria parado na origem, na frente da câmera, até as pistas começarem
+    const esteiras = [], cores = ['#d63a3a', '#1f6fb2', '#2f9e6b', '#ff8a3d', '#8e4fd1', '#e84393', '#ffd23f'];
+    [[-55, -1], [-140, 1], [-225, -1]].forEach(([cz, sg], n) => {       // esteira de bagagem (redonda): a roda de malas gira
+      const cx = x0 + sg * 15;
+      junta(lam('#3a3f4a'), new THREE.CylinderGeometry(4.3, 4.3, 0.5, 32).translate(cx, 0.25, cz)); junta(lam('#9aa0a8'), new THREE.CylinderGeometry(2.0, 2.0, 0.8, 24).translate(cx, 0.4, cz));
+      junta(lam('#1d1d26'), new THREE.RingGeometry(2.3, 3.9, 40).rotateX(-Math.PI / 2).translate(cx, 0.52, cz));
+      for (const r of [2.25, 3.95]) junta(lam('#ffd23f'), new THREE.TorusGeometry(r, 0.07, 6, 40).rotateX(Math.PI / 2).translate(cx, 0.56, cz));
+      [-1, 1].forEach(q => gbox(lam('#3a3f4a'), 0.14, 4.6, 0.14, cx + q * 2.4, 2.3, cz + 4.9));
+      const pl = makeBoard('Esteira ' + (n + 1), 'Retirada de bagagem', 4.2, 1.4); pl.position.set(cx, 4.6, cz + 5.0); scene.add(pl);
+      const rot = new THREE.Group(); rot.position.set(cx, 0.56, cz); scene.add(rot);
+      const gp = new Map();
+      for (let j = 0; j < 7; j++) {
+        const a = j * Math.PI * 2 / 7, col = lam(cores[(j + n * 2) % cores.length]); if (!gp.has(col)) gp.set(col, []);
+        gp.get(col).push(new THREE.BoxGeometry(1.0, 0.7, 0.62).rotateY(-a).translate(Math.cos(a) * 3.1, 0.38, Math.sin(a) * 3.1));
+      }
+      gp.forEach((gs, mat) => { rot.add(new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat)); gs.forEach(q => q.dispose()); });
+      esteiras.push([rot, sg]);
+    });
+    L.deco.push(() => {
+      esteiras.forEach(([r, sg]) => { r.rotation.y = -L.clock * 0.35 * sg; });
+      const u = (L.clock * 16) % 460; voo.position.set(x0 - 13 + Math.sin(L.clock * 0.3) * 3, 23 + Math.sin(L.clock * 0.5) * 1.2, 60 - u); voo.rotation.z = Math.sin(L.clock * 0.3) * 0.08;
     });
   }
   const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
@@ -1136,12 +1256,9 @@ function laneDecor(L) {
     const n = 3 + (k % 3), cx = x0 + (k % 2 ? 1 : -1) * (19 + (k * 7) % 12), cy = -3 + (k * 5) % 9, cz = 10 - k * 31;
     for (let j = 0; j < n; j++) junta(cm, new THREE.SphereGeometry(2 + (j % 2) * 1.2, 12, 10).translate(cx + j * 2.4 - n, cy + (j % 2) * 0.6, cz + (j % 3) * 0.8));
   }
-  grupos.forEach((gs, mat) => { const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat); scene.add(mesh); gs.forEach(g => g.dispose()); if (mat === HANDSET) L.fone = mesh; });
-  agendas.forEach(q => scene.add(q));
-  if (L.i === 1) L.deco.push(() => {                                   // os telefones tocam: o fone treme e as ondinhas piscam
-    if (L.fone) L.fone.position.set(Math.sin(L.clock * 60) * 0.02, Math.abs(Math.sin(L.clock * 45)) * 0.05, 0);
-    ARCS.opacity = Math.sin(L.clock * 11) > 0 ? 0.95 : 0.12;
-  });
+  grupos.forEach((gs, mat) => { const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat); scene.add(mesh); gs.forEach(g => g.dispose()); });
+  paineis.forEach(q => scene.add(q));
+  if (L.i === 1) L.deco.push(() => { PISCA.opacity = Math.sin(L.clock * 6) > 0 ? 0.95 : 0.15; });   // as luzes dos balcões de check-in piscam
   // a decoração é fixa e só enfeita: sem sombra, para a tela dividida (duas câmeras, duas passadas de sombra) caber no fps
   for (let i = n0; i < scene.children.length; i++) scene.children[i].traverse(o => { o.castShadow = false; });
 }
@@ -1222,20 +1339,19 @@ function mkBsod(L, zA, zB, n) {                         // zona de telas azuis q
     } };
   h.type = 'bsod'; L.hz.push(h); return h;
 }
-function mkStamp(L, z, x, per, ph, kind) {               // carimbo "URGENTE" ou caneta de assinatura gigante: a marca no chão pisca antes da pancada
+function mkStamp(L, z, x, per, ph, kind) {               // carimbo de passaporte ou placa "Voo atrasado" gigante: a marca no chão pisca antes da pancada
   const g = new THREE.Group(), head = new THREE.Group(); g.position.set(L.x0 + x, 0, z); scene.add(g); g.add(head);
   let marca;
-  if (kind === 'caneta') {
-    TINTA_TEX = TINTA_TEX || tintaTex(); marca = new THREE.MeshBasicMaterial({ map: TINTA_TEX, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    mesh3(new THREE.CylinderGeometry(1.5, 1.5, 0.3, 28), '#1b2a5e', 0, 0.15, 0, head);                          // mancha de tinta
-    mesh3(new THREE.ConeGeometry(0.3, 0.8, 12), '#d4af37', 0, 0.7, 0, head).rotation.x = Math.PI;                // bico dourado
-    mesh3(new THREE.CylinderGeometry(0.3, 0.3, 2.0, 14), '#1b2a5e', 0, 2.1, 0, head);                           // corpo da caneta
-    mesh3(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 14), '#d4af37', 0, 1.2, 0, head);
-    mesh3(new THREE.CylinderGeometry(0.33, 0.33, 0.9, 14), '#0f1740', 0, 3.55, 0, head); pbox(head, 0.08, 0.8, 0.14, '#d4af37', 0.36, 3.55, 0);
+  if (kind === 'atrasado') {
+    ATRASO_FACE = ATRASO_FACE || atrasoTex(); ATRASO_MARK = ATRASO_MARK || atrasoMarcaTex();
+    marca = new THREE.MeshBasicMaterial({ map: ATRASO_MARK, color: 0xffb300, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    pbox(head, 3.0, 0.3, 3.0, '#e0a100', 0, 0.15, 0);                                                          // base amarela de sinalização
+    pbox(head, 0.34, 2.6, 0.34, '#3a3f4a', 0, 1.6, 0); pbox(head, 3.2, 1.6, 0.22, '#10203a', 0, 3.4, 0);       // poste e placa
+    for (const [zz, ry] of [[0.12, 0], [-0.12, Math.PI]]) { const cara = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.5), new THREE.MeshBasicMaterial({ map: ATRASO_FACE, fog: false })); cara.position.set(0, 3.4, zz); cara.rotation.y = ry; head.add(cara); }
   } else {
-    URG_FACE = URG_FACE || urgenteTex(true); URG_MARK = URG_MARK || urgenteTex(false); marca = new THREE.MeshBasicMaterial({ map: URG_MARK, color: 0xd63a3a, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    pbox(head, 3.0, 0.3, 3.0, '#cc2f2f', 0, 0.15, 0); pbox(head, 2.6, 0.5, 2.6, '#7a5230', 0, 0.55, 0);
-    const cara = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: URG_FACE, fog: false })); cara.rotation.x = Math.PI / 2; cara.position.y = -0.01; head.add(cara);   // face do carimbo, vista de baixo
+    PASS_FACE = PASS_FACE || passaporteTex(true); PASS_MARK = PASS_MARK || passaporteTex(false); marca = new THREE.MeshBasicMaterial({ map: PASS_MARK, color: 0x1f5fbf, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    pbox(head, 3.0, 0.3, 3.0, '#1f3a73', 0, 0.15, 0); pbox(head, 2.6, 0.5, 2.6, '#7a5230', 0, 0.55, 0);
+    const cara = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: PASS_FACE, fog: false })); cara.rotation.x = Math.PI / 2; cara.position.y = -0.01; head.add(cara);   // face do carimbo, vista de baixo
     mesh3(new THREE.CylinderGeometry(0.3, 0.38, 2.2, 14), '#a9855c', 0, 1.9, 0, head); mesh3(new THREE.SphereGeometry(0.62, 16, 12), '#7a5230', 0, 3.2, 0, head);
   }
   const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), marca);
@@ -1253,19 +1369,22 @@ function mkStamp(L, z, x, per, ph, kind) {               // carimbo "URGENTE" ou
     h.prevU = u;
     if (u >= 2.5 && u < 3.3 && canHit(p) && Math.abs(p.x - g.position.x) < 1.75 && Math.abs(p.z - z) < 1.75 && p.y + PH > y && p.y < y + 0.8) laneHurt(p, p.x - g.position.x, p.z - z, true);
   } };
-  h.type = 'stamp'; h.kind = kind || 'urgente'; h.ph = ph; h.per = per; L.hz.push(h); return h;
+  h.type = 'stamp'; h.kind = kind || 'passaporte'; h.ph = ph; h.per = per; L.hz.push(h); return h;
 }
-function mkStampPair(L, z, per, ph) { mkStamp(L, z, -2, per, ph, 'urgente'); mkStamp(L, z, 2, per, ph + per / 2, 'caneta'); }
-function mkPapers(L, z, side, per, ph) {                 // pilha de pastas "Para assinar" que balança (aviso) e desaba para o meio da pista
+function mkStampPair(L, z, per, ph) { mkStamp(L, z, -2, per, ph, 'passaporte'); mkStamp(L, z, 2, per, ph + per / 2, 'atrasado'); }
+function mkPapers(L, z, side, per, ph) {                 // pilha de malas que balança (aviso) e desaba para o meio da pista (o tipo continua 'papers' para os testes)
   const piv = new THREE.Group(); piv.position.set(L.x0 + side * 3.0, 0, z); scene.add(piv);
   const pile = new THREE.Group(); pile.position.set(side * 0.5, 0, 0); piv.add(pile);
-  const abas = ['#d63a3a', '#4a90d9', '#3ddc97', '#ff8a3d'];
-  for (let k = 0; k < 9; k++) {
-    pbox(pile, 1.0, 0.33, 1.9, k % 2 ? '#f0cf87' : '#e6bb62', ((k * 37) % 5 - 2) * 0.04, 0.17 + k * 0.33, ((k * 53) % 5 - 2) * 0.05);
-    pbox(pile, 0.38, 0.12, 0.16, abas[k % 4], ((k * 29) % 5 - 2) * 0.1, 0.17 + k * 0.33 + 0.1, 0.99);             // aba colorida da pasta
+  const cores = ['#d63a3a', '#1f6fb2', '#2f9e6b', '#ff8a3d', '#8e4fd1', '#e84393'];
+  for (let k = 0; k < 6; k++) {
+    const cx = ((k * 37) % 5 - 2) * 0.05, cz = ((k * 53) % 5 - 2) * 0.06, y = 0.25 + k * 0.5;
+    pbox(pile, 1.0, 0.46, 1.9, cores[(k + (side > 0 ? 2 : 0)) % 6], cx, y, cz);                                  // mala deitada
+    pbox(pile, 1.04, 0.5, 0.14, '#2b2540', cx, y, cz - 0.45); pbox(pile, 1.04, 0.5, 0.14, '#2b2540', cx, y, cz + 0.45);   // cintas
+    pbox(pile, 0.22, 0.1, 0.12, '#d4af37', cx, y + 0.1, cz + 0.97); pbox(pile, 0.16, 0.26, 0.04, '#ffffff', cx + 0.3, y - 0.02, cz + 0.98);   // fecho e etiqueta
   }
+  pbox(pile, 0.5, 0.06, 0.06, '#9aa0a8', 0, 3.05, 0);                                                              // alça da mala de cima
   mesh3(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), '#7a5230', 0, 3.4, 0.2, pile);
-  const fl = makeBoard('Para assinar', '', 1.7, 0.62); fl.position.set(0, 3.9, 0.25); pile.add(fl);                // plaquinha espetada no topo
+  const fl = makeBoard('Cuidado!', 'Malas caindo', 1.7, 0.62); fl.position.set(0, 3.9, 0.25); pile.add(fl);                // plaquinha espetada no topo
   const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.2), new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   dec.rotation.x = -Math.PI / 2; dec.position.set(L.x0 + side * 1.5, 0.05, z); scene.add(dec);
   const h = { z, zr: 3, sx: L.x0 + side * 1.5, reset() { h.upd(0); }, upd() {
@@ -1281,25 +1400,30 @@ function mkPapers(L, z, side, per, ph) {                 // pilha de pastas "Par
   } };
   h.type = 'papers'; h.ph = ph; h.per = per; L.hz.push(h); return h;
 }
-function mkClip(L, z, sp, ph) {                          // mala de viagem do presidente rolando de um lado ao outro (mesma pegada do clipe de antes)
-  const cor = ['#8b2635', '#1f3a5f', '#2f6b4f', '#7a4b2a'][L.hz.filter(q => q.type === 'clip').length % 4];
+function mkClip(L, z, sp, ph) {                          // mala de rodinha ou carrinho de bagagem rolando de um lado ao outro (mesma pegada do clipe de antes)
+  const n = L.hz.filter(q => q.type === 'clip').length, carrinho = n % 2 === 1, cor = ['#d63a3a', '#1f6fb2', '#2f9e6b', '#8e4fd1'][(n >> 1) % 4];
   const g = new THREE.Group(), ring = new THREE.Group(); ring.position.y = 0.15; g.add(ring); scene.add(g);
-  pbox(ring, 1.15, 0.8, 0.5, cor, 0, 0.4, 0);                                                                        // casco
-  pbox(ring, 1.19, 0.07, 0.54, '#d4af37', 0, 0.68, 0); pbox(ring, 1.19, 0.07, 0.54, '#d4af37', 0, 0.14, 0);          // cintas douradas
-  pbox(ring, 0.05, 0.22, 0.05, '#9aa0a8', -0.22, 0.91, 0); pbox(ring, 0.05, 0.22, 0.05, '#9aa0a8', 0.22, 0.91, 0); pbox(ring, 0.49, 0.05, 0.05, '#9aa0a8', 0, 1.03, 0);   // alça
-  mesh3(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), '#ffd23f', -0.2, 0.42, 0.27, ring).rotation.x = Math.PI / 2;   // selo da presidência
-  pbox(ring, 0.18, 0.3, 0.03, '#ffffff', 0.38, 0.42, 0.27);                                                          // etiqueta de bagagem
-  [-0.38, 0.38].forEach(q => { mesh3(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 10), '#1d1d26', q, -0.04, 0.12, ring).rotation.x = Math.PI / 2; });
+  if (!carrinho) {                                                                                                    // mala de rodinha em pé, com a alça esticada
+    pbox(ring, 0.78, 1.0, 0.42, cor, 0, 0.6, 0); pbox(ring, 0.7, 0.4, 0.1, '#2b2540', 0, 0.45, 0.24);                // corpo e bolso
+    pbox(ring, 0.82, 0.07, 0.46, '#2b2540', 0, 1.0, 0); pbox(ring, 0.82, 0.07, 0.46, '#2b2540', 0, 0.2, 0);          // cantos
+    pbox(ring, 0.04, 0.5, 0.04, '#9aa0a8', -0.2, 1.3, 0); pbox(ring, 0.04, 0.5, 0.04, '#9aa0a8', 0.2, 1.3, 0); pbox(ring, 0.5, 0.06, 0.08, '#2b2540', 0, 1.56, 0);   // alça
+    pbox(ring, 0.18, 0.3, 0.03, '#ffffff', 0.3, 0.7, 0.23);                                                          // etiqueta de bagagem
+    [-0.28, 0.28].forEach(q => mesh3(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 10), '#1d1d26', q, 0.08, 0.12, ring).rotation.z = Math.PI / 2);
+  } else {                                                                                                            // carrinho de bagagem com duas malas
+    pbox(ring, 1.1, 0.07, 0.8, '#9aa0a8', 0, 0.3, 0); pbox(ring, 0.06, 0.8, 0.06, '#9aa0a8', -0.52, 0.7, -0.36); pbox(ring, 0.06, 0.8, 0.06, '#9aa0a8', -0.52, 0.7, 0.36); pbox(ring, 0.06, 0.06, 0.8, '#9aa0a8', -0.52, 1.1, 0);
+    pbox(ring, 0.5, 0.42, 0.55, cor, 0.1, 0.55, 0); pbox(ring, 0.36, 0.3, 0.4, '#ff8a3d', 0.15, 0.91, 0);
+    [-0.4, 0.4].forEach(q => [-0.32, 0.32].forEach(r => mesh3(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 10), '#1d1d26', q, 0.1, r, ring).rotation.x = Math.PI / 2));
+  }
   const h = { z, zr: 1.5, x: L.x0, reset() { h.upd(); }, upd() {
     const a = L.clock * sp + ph; h.x = L.x0 + 3.0 * Math.sin(a); g.position.set(h.x, 0, z); ring.rotation.z = -0.07 * Math.cos(a) * 0.9; ring.position.y = 0.15 + Math.abs(Math.sin(a * 5)) * 0.03;
     const p = players[L.i];
     if (canHit(p) && p.y < 1.0 && Math.hypot(p.x - h.x, p.z - z) < 0.9) laneHurt(p, p.x - h.x, p.z - z + 0.6, false);
   } };
-  h.type = 'clip'; L.hz.push(h); return h;
+  h.type = 'clip'; h.kind = carrinho ? 'carrinho' : 'mala'; L.hz.push(h); return h;
 }
-function mkClock(L, z, sp, ph) {                         // relógio de "prazo": o ponteiro gira, sem limite de tempo nenhum
+function mkClock(L, z, sp, ph) {                         // relógio "Embarque em 5 minutos": o ponteiro gira, sem limite de tempo nenhum
   CLOCK_TEX = CLOCK_TEX || clockTex();
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.14, 40), [lam('#e8d9b5'), new THREE.MeshLambertMaterial({ map: CLOCK_TEX }), lam('#e8d9b5')]);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.14, 40), [lam('#cfd8e6'), new THREE.MeshLambertMaterial({ map: CLOCK_TEX }), lam('#cfd8e6')]);
   disc.position.set(L.x0, 0.07, z); disc.receiveShadow = true; scene.add(disc);
   const hand = new THREE.Group(); hand.position.set(L.x0, 0.14, z); scene.add(hand);
   mesh3(new THREE.BoxGeometry(3.4, 0.3, 0.32), '#d63a3a', 1.7, 0.4, 0, hand); mesh3(new THREE.BoxGeometry(0.9, 0.3, 0.32), '#d63a3a', -0.45, 0.4, 0, hand);
@@ -1322,7 +1446,7 @@ function laneHazards(L) {
     mkBug(L, zs(3, 8), 1.5, 0); mkBug(L, zs(3, 17), 1.5, 3); mkBug(L, zs(3, 26), 1.5, 1.5); mkCable(L, zs(3, 35), 1.4, 1);
     mkCable(L, zs(4, 9), 1.4, 0); mkBug(L, zs(4, 18), 1.4, 2); mkBsod(L, zs(4, 22), zs(4, 38), 3);
     mkBug(L, zs(5, 8), 1.5, 1); mkCable(L, zs(5, 19), 1.5, 0.7); mkBsod(L, zs(5, 24), zs(5, 38), 3);
-  } else {                                                 // Mamãe: administração
+  } else {                                                 // Mamãe: viagens (aeroporto)
     mkClip(L, zs(0, 16), 1.3, 0); mkClip(L, zs(0, 30), 1.3, 2.4);
     mkStampPair(L, zs(1, 18), 4.4, 0);
     mkPapers(L, zs(2, 10), -1, 7, 0); mkPapers(L, zs(2, 24), 1, 7, 3.5); mkClip(L, zs(2, 34), 1.5, 1);
@@ -1433,45 +1557,73 @@ function uiPistas() {
   });
 }
 
-/* ---------- 2) FASE BÔNUS DA SOFIA ----------
-   Depois da fase de memória e antes do bloco final. O Papai e a Mamãe saem de cena e a Sofia, a irmã mais velha, joga sozinha,
-   em tela cheia, num cenário só dela (mundo de brinquedos, longe do mundo principal, em x = 420). Analógico anda, ✕ pula, em
-   qualquer controle. Não há buracos nem como perder: bater num brinquedo só empurra um pouco para trás. Sem nenhum comando
-   por 5 s ela segue e pula sozinha. No fim ela estoura os balões que seguram o último bloco (✕ estoura um; sem comando
-   estoura sozinha). Ao terminar, o Papai e a Mamãe voltam e o último bloco fica liberado. */
+/* ---------- 2) FASE BÔNUS DA SOFIA (vôlei e música) ----------
+   Depois da fase de memória e antes do bloco final. O Papai e a Mamãe saem de cena e a Sofia, a irmã mais velha (11 anos, vôlei e música),
+   joga sozinha, em tela cheia, numa quadra de vôlei com palco de show, caixas de som e luzes (longe do mundo principal, em x = 420).
+   Analógico anda, ✕ pula, em qualquer controle. Obstáculos: bolas de vôlei quicando, redes baixas e discos de vinil girando. No caminho
+   há notas musicais para coletar (contador na tela; é só um bônus). Não há buracos nem como perder: bater só empurra um pouco para
+   trás. Sem nenhum comando por 5 s ela segue e pula sozinha. No fim ela dá cortadas (✕) que estouram os balões que seguram o último
+   bloco (sem comando, as cortadas saem sozinhas). A trilha é gerada pelo próprio jogo (ver TRILHA). Ao terminar, o Papai e a Mamãe
+   voltam e o último bloco fica liberado. */
 const BON = { n: 8, x0: 420, len: 262, hw: 4.4, idle: 5, cap: 60, run: SOFIA.idade <= 7 ? 4.4 : SOFIA.idade <= 10 ? 5.0 : 5.6 };
 BON.auto = Math.min(5.5, BON.run * 0.98);              // ritmo da Sofia quando ninguém mexe: um pouco mais devagar que jogando
 BON.zb = -(BON.len + 17);                              // onde fica o bloco com os balões
-BON.stand = BON.zb + 8.5;                              // onde a Sofia para para estourar os balões
+BON.stand = BON.zb + 8.5;                              // onde a Sofia para para dar as cortadas
 const BCOL = ['#ff5a5f', '#ffd23f', '#3ddc97', '#4aa3ff', '#a45ee0', '#ff8a3d', '#ff7eb6', '#2ec4b6'];
-// ph: off | run (percurso) | walk (vai até os balões) | pop (estoura os balões)
+// ph: off | run (percurso) | walk (vai até os balões) | pop (cortadas nos balões)
 const sof = { x: BON.x0, y: 0, z: 1.5, vx: 0, vy: 0, vz: 0, ground: true, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, face: Math.PI, anim: 0, wob: 0, hop: 0 };
-const bonus = { pending: false, on: false, done: false, fin: false, ph: 'off', t: 0, clock: 0, idle: 0, auto: false, popped: 0, endT: 0, autoT: 0,
-  order: [], balloons: [], prev: {}, hz: [], s: sof, bumps: 0, jumps: 0, prog: 0, blk: null, char: null, train: null };
+const bonus = { pending: false, on: false, done: false, fin: false, ph: 'off', t: 0, clock: 0, idle: 0, auto: false, popped: 0, bursts: 0, endT: 0, autoT: 0,
+  order: [], balloons: [], prev: {}, hz: [], s: sof, bumps: 0, jumps: 0, prog: 0, blk: null, char: null, show: null, notes: [], got: 0, balls: [] };
 
-function tapeteTex() {                                 // tapete de EVA em quadrados coloridos
+function quadraTex() {                                 // piso de quadra: tábuas de madeira, zona de ataque azul e linhas brancas (uma volta a cada 7,5 m)
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'), cores = ['#ff6b6b', '#ffd93d', '#4d96ff', '#6bcb77'];
-  for (let i = 0; i < 4; i++) {
-    const x = (i % 2) * 128, y = ((i / 2) | 0) * 128;
-    g.fillStyle = cores[i]; g.fillRect(x, y, 128, 128);
-    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 6; g.strokeRect(x + 7, y + 7, 114, 114);
-    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 3; g.strokeRect(x + 1.5, y + 1.5, 125, 125);
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(x + 64, y + 64, 18, 0, 7); g.fill();
-  }
+  const g = c.getContext('2d'); g.fillStyle = '#eaa95e'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = 'rgba(47,127,214,.9)'; g.fillRect(0, 130, 256, 126);
+  g.strokeStyle = 'rgba(120,70,20,.3)'; g.lineWidth = 2;
+  for (let y = 0, i = 0; y < 256; y += 21, i++) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); for (let x = (i % 2) * 64 + 20; x < 256; x += 128) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 21); g.stroke(); } }
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 7); g.fillRect(0, 126, 256, 7); g.fillRect(0, 0, 9, 256); g.fillRect(247, 0, 9, 256);
+  g.fillStyle = 'rgba(255,255,255,.32)'; g.beginPath(); g.arc(128, 192, 26, 0, 7); g.fill();
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
 }
-function ballTex() {                                   // bola de praia: gomos coloridos
+function voleiTex() {                                  // bola de vôlei: gomos amarelos, azuis e brancos
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-  const g = c.getContext('2d'), cores = ['#ff5a5f', '#ffffff', '#ffd23f', '#ffffff', '#4aa3ff', '#ffffff'];
+  const g = c.getContext('2d'), cores = ['#ffd23f', '#2f7fd6', '#ffffff', '#ffd23f', '#2f7fd6', '#ffffff'];
   for (let i = 0; i < 6; i++) { g.fillStyle = cores[i]; g.fillRect(i * 256 / 6, 0, 256 / 6 + 1, 128); }
+  g.strokeStyle = '#1b3a7a'; g.lineWidth = 3;
+  for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(i * 256 / 6, 0); g.lineTo(i * 256 / 6, 128); g.stroke(); }
+  g.beginPath(); g.moveTo(0, 42); g.bezierCurveTo(80, 62, 170, 22, 256, 42); g.moveTo(0, 88); g.bezierCurveTo(80, 108, 170, 68, 256, 88); g.stroke();
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
-function letraTex(ch, bg, fg) {                        // face de cubo de alfabeto
+const DISCO_TEX = {};
+function discoTex(label) {                             // disco de vinil: sulcos, etiqueta colorida com um pontinho (para o giro aparecer) e um brilho
+  if (DISCO_TEX[label]) return DISCO_TEX[label];
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#0d0d12'; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.09)'; g.lineWidth = 2; for (let r = 40; r < 124; r += 7) { g.beginPath(); g.arc(128, 128, r, 0, 7); g.stroke(); }
+  g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(128, 128); g.arc(128, 128, 120, -0.9, -0.35); g.closePath(); g.fill();
+  g.fillStyle = label; g.beginPath(); g.arc(128, 128, 46, 0, 7); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 100, 8, 0, 7); g.fill();
+  g.fillStyle = '#0d0d12'; g.beginPath(); g.arc(128, 128, 6, 0, 7); g.fill();
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return DISCO_TEX[label] = t;
+}
+function redeTex() {                                   // rede de vôlei: malha branca sobre fundo transparente
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.strokeStyle = '#ffffff'; g.lineWidth = 8; g.strokeRect(-4, -4, 72, 72);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
+}
+function palcoTex() {                                  // telão do palco
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 512, 256); gr.addColorStop(0, '#5b1fd6'); gr.addColorStop(0.55, '#e0329b'); gr.addColorStop(1, '#ff9a3c');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 28; i++) { const h = 30 + ((i * 53) % 90); g.fillStyle = i % 3 ? 'rgba(61,220,255,.55)' : 'rgba(255,255,255,.5)'; g.fillRect(14 + i * 17.6, 256 - h, 12, h); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = '700 98px Fredoka, system-ui, sans-serif'; g.fillText(SOFIA.nome.toUpperCase(), 256, 98, 470);
+  g.font = '600 38px Fredoka, system-ui, sans-serif'; g.fillStyle = '#ffe9a8'; g.fillText('VÔLEI · MÚSICA · SHOW', 256, 168);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function numeroTex() {                                 // número da camisa (a idade dela)
   const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 8; g.strokeRect(8, 8, 112, 112);
-  g.fillStyle = fg; g.font = '700 84px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70);
+  const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 100px Fredoka, system-ui, sans-serif';
+  g.lineWidth = 12; g.strokeStyle = '#0d5f58'; g.strokeText(String(SOFIA.idade), 64, 68); g.fillStyle = '#ffffff'; g.fillText(String(SOFIA.idade), 64, 68);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
 function chegadaTex() {                                // faixa quadriculada da linha de chegada
@@ -1480,88 +1632,105 @@ function chegadaTex() {                                // faixa quadriculada da 
   for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#ffffff' : '#2b2540'; g.fillRect(i * 8, j * 8, 8, 8); }
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
+function notaGeo(duo) {                                // nota musical (♪ ou ♫) em 3D: cabeça, haste e bandeirola
+  const P = [];
+  const cab = x => new THREE.SphereGeometry(0.5, 14, 10).scale(1.3, 0.9, 0.7).rotateZ(0.35).translate(x, 0, 0);
+  const haste = x => new THREE.CylinderGeometry(0.085, 0.085, 2.2, 6).translate(x + 0.55, 1.1, 0);
+  P.push(cab(0), haste(0));
+  if (duo) { P.push(cab(1.6), haste(1.6), new THREE.BoxGeometry(1.75, 0.34, 0.12).rotateZ(-0.08).translate(1.4, 2.15, 0)); }
+  else P.push(new THREE.BoxGeometry(0.95, 0.34, 0.12).rotateZ(-0.55).translate(1.0, 1.95, 0));
+  const m = BufferGeometryUtils.mergeBufferGeometries(P); P.forEach(g => g.dispose()); return m;
+}
 
 function sofiaWorld() {
   const X0 = BON.x0, zMax = 14, zMin = -(BON.len + 56), zc = (zMax + zMin) / 2, dep = zMax - zMin;
   const n0 = scene.children.length;
-  const tex = tapeteTex(); tex.repeat.set(10.4 / 6, dep / 6);
-  const side = lam('#f2b880');
-  const tapete = new THREE.Mesh(new THREE.BoxGeometry(10.4, 1.2, dep), [side, side, new THREE.MeshLambertMaterial({ map: tex }), side, side, side]);
-  tapete.position.set(X0, -0.6, zc); tapete.receiveShadow = true; scene.add(tapete);
-  const piso = new THREE.Mesh(new THREE.PlaneGeometry(300, dep + 120), lam('#ffe9c9'));       // piso do quarto de brinquedos
+  const tex = quadraTex(); tex.repeat.set(1, dep / 7.5);
+  const lado = lam('#c4843f');
+  const quadra = new THREE.Mesh(new THREE.BoxGeometry(10.4, 1.2, dep), [lado, lado, new THREE.MeshLambertMaterial({ map: tex }), lado, lado, lado]);
+  quadra.position.set(X0, -0.6, zc); quadra.receiveShadow = true; scene.add(quadra);
+  const piso = new THREE.Mesh(new THREE.PlaneGeometry(300, dep + 120), lam('#34406f'));          // piso do ginásio ao redor
   piso.rotation.x = -Math.PI / 2; piso.position.set(X0, -0.6, zc - 20); piso.receiveShadow = true; scene.add(piso);
 
   const grupos = new Map();                                                                  // decoração fixa: uma malha por material
   const junta = (mat, geo) => { if (!grupos.has(mat)) grupos.set(mat, []); grupos.get(mat).push(geo); };
-  for (let z = 12, k = 0; z > zMin + 6; z -= 1.75, k++) [-1, 1].forEach(sg => {              // muretas de blocos de montar
-    const col = lam(BCOL[(k + (sg > 0 ? 3 : 0)) % BCOL.length]);
-    junta(col, new THREE.BoxGeometry(1.0, 1.5, 1.6).translate(X0 + sg * 5.55, 0.15, z));
-    for (const dz of [-0.4, 0.4]) junta(col, new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8).translate(X0 + sg * 5.55, 0.97, z + dz));
+  const caixa = lam('#16171f'), aro = lam('#4a4e5e'), cone = lam('#0a0a10');
+  for (let z = 12, k = 0; z > zMin + 6; z -= 1.75, k++) [-1, 1].forEach(sg => {              // caixas de som dos dois lados fazem a mureta da quadra
+    const bx = X0 + sg * 5.55, fx = bx - sg * 0.51;
+    junta(caixa, new THREE.BoxGeometry(1.0, 1.5, 1.6).translate(bx, 0.15, z));
+    junta(lam(BCOL[(k + (sg > 0 ? 3 : 0)) % BCOL.length]), new THREE.BoxGeometry(1.02, 0.12, 1.62).translate(bx, 0.95, z));
+    for (const [r, y] of [[0.4, 0.28], [0.18, 0.66]]) {
+      junta(aro, new THREE.CylinderGeometry(r + 0.06, r + 0.06, 0.06, 14).rotateZ(Math.PI / 2).translate(fx, y, z));
+      junta(cone, new THREE.CylinderGeometry(r, r * 0.6, 0.1, 14).rotateZ(Math.PI / 2).translate(fx - sg * 0.02, y, z));
+    }
   });
-  // ursos de pelúcia gigantes, sentados dos dois lados
-  const marrom = lam('#c58b55'), creme = lam('#f4d9a8'), escuro = lam('#3b2416'), laco = lam('#ff5a5f');
-  const urso = (cx, cz, esc, ry, cor) => {
-    const parte = (mat, r, sx, sy, sz, x, y, z) => junta(mat, new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz).translate(x, y, z).scale(esc, esc, esc).rotateY(ry).translate(cx, 0, cz));
-    parte(cor, 1.3, 1, 1.1, 0.9, 0, 1.4, 0); parte(creme, 0.9, 1, 1, 0.5, 0, 1.3, 0.8);
-    parte(cor, 0.95, 1, 1, 1, 0, 3.1, 0); parte(cor, 0.38, 1, 1, 0.6, -0.75, 3.85, 0); parte(cor, 0.38, 1, 1, 0.6, 0.75, 3.85, 0);
-    parte(creme, 0.42, 1, 0.8, 0.8, 0, 2.9, 0.82); parte(escuro, 0.16, 1, 0.8, 0.8, 0, 3.05, 1.2);
-    parte(escuro, 0.1, 1, 1, 1, -0.38, 3.3, 0.85); parte(escuro, 0.1, 1, 1, 1, 0.38, 3.3, 0.85);
-    parte(cor, 0.5, 0.8, 1.4, 0.8, -1.35, 1.7, 0.5); parte(cor, 0.5, 0.8, 1.4, 0.8, 1.35, 1.7, 0.5);
-    parte(cor, 0.62, 1, 0.9, 1.3, -0.8, 0.45, 0.9); parte(cor, 0.62, 1, 0.9, 1.3, 0.8, 0.45, 0.9);
-    parte(laco, 0.3, 1.8, 1, 0.7, 0, 2.2, 0.75);
-  };
-  [[-17, -40, 1.5, 0.9], [18, -88, 1.7, -0.9], [-19, -150, 1.6, 1.0], [17, -205, 1.5, -1.0], [-18, -250, 1.7, 0.9]].forEach(([dx, dz, e, r], k) => urso(X0 + dx, dz, e, r, k % 2 ? creme : marrom));
-  // balões soltos no céu
-  for (let k = 0; k < 24; k++) {
-    const col = lam(BCOL[k % BCOL.length]), sg = k % 2 ? 1 : -1, bx = X0 + sg * (9 + (k * 13) % 30), by = 12 + (k * 7) % 20, bz = 10 - k * 14.5;
-    junta(col, new THREE.SphereGeometry(1.5, 12, 10).scale(1, 1.2, 1).translate(bx, by, bz));
-    junta(col, new THREE.ConeGeometry(0.28, 0.5, 8).rotateX(Math.PI).translate(bx, by - 1.95, bz));
-    junta(lam('#ffffff'), new THREE.CylinderGeometry(0.04, 0.04, 6, 4).translate(bx, by - 5, bz));
+  // bolas de vôlei gigantes no ginásio e notas musicais flutuando no céu
+  const bolaMat = new THREE.MeshLambertMaterial({ map: voleiTex() });
+  [[-15, 4], [17, -34], [-19, -72], [16, -118], [-17, -160], [18, -204], [-16, -246], [20, -280]].forEach(([dx, z], k) => {
+    const r = 2.2 + (k % 3) * 0.5; junta(bolaMat, new THREE.SphereGeometry(r, 18, 12).rotateY(k).translate(X0 + dx, r - 0.6, z));
+  });
+  const notasCor = ['#ff3cac', '#3ddcff', '#ffd23f', '#a45ee0'].map(c => new THREE.MeshLambertMaterial({ color: new THREE.Color(c), emissive: new THREE.Color(c).multiplyScalar(0.35) }));
+  for (let k = 0; k < 18; k++) {
+    const sg = k % 2 ? 1 : -1, e = 1.6 + (k % 3) * 0.6;
+    junta(notasCor[k % 4], notaGeo(k % 3 === 0).scale(e, e, e).rotateY(sg * 0.4).translate(X0 + sg * (10 + (k * 7) % 22), 7 + (k * 5) % 14, 8 - k * 17));
   }
   const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
   for (let k = 0; k < 12; k++) {                                                             // nuvens
-    const n = 3 + (k % 3), cx = X0 + (k % 2 ? 1 : -1) * (24 + (k * 7) % 16), cy = 6 + (k * 5) % 12, cz = 20 - k * 28;
+    const n = 3 + (k % 3), cx = X0 + (k % 2 ? 1 : -1) * (26 + (k * 7) % 16), cy = 12 + (k * 5) % 10, cz = 20 - k * 28;
     for (let j = 0; j < n; j++) junta(cm, new THREE.SphereGeometry(2.4 + (j % 2) * 1.3, 12, 10).translate(cx + j * 2.7 - n, cy + (j % 2) * 0.7, cz + (j % 3) * 0.9));
   }
+
+  // torres de luz ao longo da quadra (sem viga cruzando o caminho: a câmera passaria por baixo dela) com feixes que varrem a pista
+  const luzes = [], cores = ['#ff3cac', '#3ddcff', '#ffd23f', '#a45ee0'], torre = lam('#20222e');
+  [-30, -100, -170, -240].forEach((z, n) => [-1, 1].forEach((sg, j) => {
+    const px = X0 + sg * 6.9, cor = cores[(n * 2 + j) % 4];
+    junta(torre, new THREE.BoxGeometry(0.5, 9.5, 0.5).translate(px, 4.2, z)); junta(torre, new THREE.BoxGeometry(1.3, 0.5, 0.9).translate(px, 9.2, z));
+    junta(led(cor), new THREE.SphereGeometry(0.3, 8, 6).translate(px - sg * 0.45, 8.9, z));
+    const piv = new THREE.Group(); piv.position.set(px - sg * 0.45, 8.9, z); scene.add(piv);
+    const feixe = new THREE.Mesh(new THREE.ConeGeometry(2.0, 9, 16, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(cor), transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    feixe.position.y = -4.5; piv.add(feixe); luzes.push({ piv, sg, ph: n + j * 1.7 });
+  }));
+
+  // palco de show atrás do último bloco: telão, treliça com luzes, torres de caixas de som que pulsam no ritmo e bola de espelhos
+  const zs = BON.zb - 16, woofers = [];
+  junta(lam('#2a2c3a'), new THREE.BoxGeometry(38, 2.2, 14).translate(X0, 0.5, zs));
+  junta(lam('#ffd23f'), new THREE.BoxGeometry(38.2, 0.22, 0.3).translate(X0, 1.45, zs + 7));
+  junta(lam('#101018'), new THREE.BoxGeometry(31, 12.6, 0.6).translate(X0, 9.4, zs - 6.9));
+  const tela = new THREE.Mesh(new THREE.PlaneGeometry(30, 11.6), new THREE.MeshBasicMaterial({ map: palcoTex(), fog: false })); tela.position.set(X0, 9.4, zs - 6.55); scene.add(tela);
+  [-1, 1].forEach(sg => junta(torre, new THREE.BoxGeometry(1.0, 17, 1.0).translate(X0 + sg * 17.8, 8.5, zs - 5)));
+  junta(torre, new THREE.BoxGeometry(37, 0.9, 0.9).translate(X0, 16.6, zs - 3)); junta(torre, new THREE.BoxGeometry(37, 0.9, 0.9).translate(X0, 14.4, zs - 3));
+  for (let i = 0; i < 6; i++) {
+    const px = X0 - 14 + i * 5.6, cor = cores[i % 4];
+    junta(led(cor), new THREE.SphereGeometry(0.42, 8, 6).translate(px, 13.7, zs - 3));
+    const piv = new THREE.Group(); piv.position.set(px, 13.7, zs - 3); scene.add(piv);
+    const feixe = new THREE.Mesh(new THREE.ConeGeometry(2.4, 12, 16, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(cor), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    feixe.position.y = -6; piv.add(feixe); luzes.push({ piv, sg: i % 2 ? 1 : -1, ph: i * 1.3, palco: true });
+  }
+  [-1, 1].forEach(sg => [0, 1, 2].forEach(j => {                                                  // torres de caixas de som nos dois lados do palco
+    const bx = X0 + sg * 13.5, by = 3.1 + j * 2.3, bz = zs + 3.2;
+    junta(caixa, new THREE.BoxGeometry(3.2, 2.2, 2.6).translate(bx, by, bz));
+    [-0.75, 0.75].forEach(q => { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.45, 0.2, 16).rotateX(Math.PI / 2), cone); w.position.set(bx + q, by, bz + 1.35); scene.add(w); woofers.push(w);
+      junta(aro, new THREE.CylinderGeometry(0.72, 0.72, 0.1, 16).rotateX(Math.PI / 2).translate(bx + q, by, bz + 1.32)); });
+  }));
+  junta(lam('#9aa0a8'), new THREE.CylinderGeometry(0.06, 0.06, 1.6, 6).translate(X0, 2.2, zs + 4)); junta(lam('#2b2540'), new THREE.SphereGeometry(0.17, 10, 8).translate(X0, 3.1, zs + 4));   // microfone
+  const bolaEsp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 14, 10), new THREE.MeshLambertMaterial({ color: 0xdfe6f2, emissive: new THREE.Color(0x6f7f9f), flatShading: true })); bolaEsp.position.set(X0, 12.2, zs + 1); scene.add(bolaEsp);
   grupos.forEach((gs, mat) => { scene.add(new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat)); gs.forEach(g => g.dispose()); });
 
-  // cubos de alfabeto com as letras do nome
-  const letras = [...new Set((SOFIA.nome + 'ABC').toUpperCase().replace(/[^A-ZÀ-Ú]/g, '').split(''))].slice(0, 9);
-  const fundos = [['#ff6b6b', '#ffffff'], ['#ffd93d', '#d6361f'], ['#4d96ff', '#ffffff'], ['#6bcb77', '#ffffff'], ['#a45ee0', '#ffe066'], ['#ff8a3d', '#ffffff']];
-  const letraMats = letras.map((ch, i) => new THREE.MeshLambertMaterial({ map: letraTex(ch, fundos[i % fundos.length][0], fundos[i % fundos.length][1]) }));
-  for (let k = 0; k < 16; k++) {
-    const sg = k % 2 ? 1 : -1, sz = 3.6 + ((k * 7) % 5) * 0.7, m = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), letraMats[k % letraMats.length]);
-    m.position.set(X0 + sg * (11 + ((k * 5) % 4) * 3 + sz / 2), sz / 2 - 0.6, 6 - k * 18); m.rotation.y = Math.sin(k * 1.7) * 0.5; scene.add(m);
-  }
-  // placas: largada, dicas e as quatro partes do percurso
+  // placas: largada, dicas e as partes do percurso
   [-1, 1].forEach(sg => pbox(null, 0.3, 5.6, 0.3, '#a9855c', X0 + sg * 3.4, 2.8, -4));
-  const st = makeBoard('Mundo de brinquedos', 'da ' + SOFIA.nome, 6.8, 2.2); st.position.set(X0, 4.1, -3.8); scene.add(st);
+  const st = makeBoard('Quadra de vôlei', 'Show da ' + SOFIA.nome, 6.8, 2.2); st.position.set(X0, 4.1, -3.8); scene.add(st);
   const posta = (d, titulo, sub) => [-1, 1].forEach(sg => { pbox(null, 0.2, 3.4, 0.2, '#a9855c', X0 + sg * 6.9, 1.7, -d); const b = makeBoard(titulo, sub, 2.7, 1.0); b.position.set(X0 + sg * 6.5, 3.5, -d + 0.25); scene.add(b); });
-  posta(12, 'Analógico anda', '✕ pula');
-  posta(22, 'Blocos de montar', 'Pule por cima!'); posta(82, 'Bolas quicando', 'Passe quando sobem');
-  posta(132, 'Piões', 'Cuidado, eles giram!'); posta(188, 'Bambolês', 'Pule por cima!');
+  posta(12, 'Analógico anda', '✕ pula'); posta(19, 'Notas musicais', 'Pegue todas!');
+  posta(24, 'Redes baixas', 'Pule por cima!'); posta(82, 'Bolas de vôlei', 'Passe quando sobem');
+  posta(132, 'Discos de vinil', 'Eles giram!'); posta(188, 'Mais discos!', 'Pule por cima!');
   posta(BON.len - 4, 'Quase lá!', 'Falta pouco');
   const linha = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), new THREE.MeshBasicMaterial({ map: chegadaTex(), fog: false }));
   linha.rotation.x = -Math.PI / 2; linha.position.set(X0, 0.03, -BON.len); scene.add(linha);
-  // arco-íris atrás do último bloco
-  ['#ff5a5f', '#ff8a3d', '#ffd23f', '#3ddc97', '#4aa3ff', '#a45ee0'].forEach((c, k) => {
-    const a = new THREE.Mesh(new THREE.TorusGeometry(30 - k * 1.8, 0.95, 8, 44, Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(c) }));
-    a.position.set(X0, -1, BON.zb - 30); scene.add(a);
-  });
   for (let i = n0; i < scene.children.length; i++) scene.children[i].traverse(o => { o.castShadow = false; });   // só enfeita: sem sombra (fps)
-  // trenzinho de brinquedo que passa ao lado do percurso
-  const tr = new THREE.Group(), vagoes = ['#ff5a5f', '#ffd23f', '#4aa3ff', '#3ddc97'];
-  const vagao = (zc, comp, cor, topo) => { pbox(tr, 2.3, 0.4, comp, '#2b2540', 0, 0.1, zc); pbox(tr, 2.2, 1.1, comp - 0.2, cor, 0, 0.85, zc); if (topo) pbox(tr, 1.4, 0.8, comp - 1.2, topo, 0, 1.8, zc); };
-  vagao(0, 3.6, '#d63a3a', null);                                                                              // locomotiva
-  mesh3(new THREE.CylinderGeometry(0.8, 0.8, 2.6, 14), '#2b2540', 0, 1.7, 0.9, tr).rotation.x = Math.PI / 2;
-  mesh3(new THREE.CylinderGeometry(0.28, 0.4, 1.0, 10), '#2b2540', 0, 2.7, 1.5, tr);
-  vagoes.forEach((c, k) => vagao(-4.4 - k * 3.8, 3.1, c, BCOL[(k * 3 + 2) % BCOL.length]));
-  tr.children.forEach(m => { m.castShadow = false; });
-  tr.position.set(X0 + 9.2, -0.4, 0); scene.add(tr); bonus.train = tr;
-  const trilho = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, dep), lam('#7a5230')); trilho.position.set(X0 + 9.2, -0.5, zc); scene.add(trilho);
+  bonus.show = { luzes, woofers, bolaEsp };
 }
 
-/* obstáculos do mundo de brinquedos: andam com o relógio da fase (bonus.clock) e só empurram a Sofia um pouco */
+/* obstáculos da quadra: andam com o relógio da fase (bonus.clock) e só empurram a Sofia um pouco */
 function sofiaBump(nx, nz) {
   if (sof.invul > 0) return;
   let l = Math.hypot(nx, nz); if (l < 0.01) { nx = 0; nz = 1; l = 1; }
@@ -1571,22 +1740,29 @@ function sofiaBump(nx, nz) {
   sof.stun = 0.28; sof.invul = 0.8; sof.wob = 0.5; bonus.bumps++;
   sfx.bump(); shake = Math.max(shake, 1.1); rumbleAll(0.35, 0.3, 120);
 }
-function sBloco(d, x, h, w) {                                              // bloco de montar (com os pininos em cima)
-  w = w || 1.8; const dp = 1.2, z = -d, col = BCOL[(d / 7 | 0) % BCOL.length];
-  const geos = [new THREE.BoxGeometry(w, h, dp).translate(0, h / 2, 0)];
-  for (let i = 0; i < 4; i++) for (const k of [-1, 1]) geos.push(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 10).translate((i - 1.5) * (w / 4), h + 0.08, k * 0.3));
-  const m = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(geos), lam(col)); geos.forEach(g => g.dispose());
-  m.position.set(BON.x0 + x, 0, z); m.castShadow = true; scene.add(m);
-  const hx = BON.x0 + x, h_ = { type: 'bloco', z, x: hx, rad: w / 2 + 0.4, reset() {}, upd() {
+const redeGeo = { poste: [], rede: [], faixa: [] };
+function sRede(d, x, w) {                                                  // rede de vôlei baixa (só pular por cima); todas as redes viram 3 malhas no fim
+  w = w || 2.4; const h = 0.95, dp = 0.7, z = -d, hx = BON.x0 + x;
+  [-1, 1].forEach(sg => redeGeo.poste.push(new THREE.CylinderGeometry(0.07, 0.07, 1.35, 8).translate(hx + sg * w / 2, 0.675, z)));
+  const rede = new THREE.PlaneGeometry(w - 0.1, 0.78).translate(hx, 0.5, z), uv = rede.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w - 0.1) / 0.3, uv.getY(i) * 0.78 / 0.3);   // quadradinhos de 30 cm
+  redeGeo.rede.push(rede);
+  redeGeo.faixa.push(new THREE.BoxGeometry(w - 0.1, 0.1, 0.06).translate(hx, 0.9, z), new THREE.BoxGeometry(w - 0.1, 0.05, 0.05).translate(hx, 0.12, z));
+  const h_ = { type: 'rede', z, x: hx, rad: w / 2 + 0.4, reset() {}, upd() {
     const dx = sof.x - hx, dz = sof.z - z, ox = w / 2 + 0.38 - Math.abs(dx), oz = dp / 2 + 0.38 - Math.abs(dz);
     if (sof.y < h - 0.05 && ox > 0 && oz > 0) { if (oz < ox) sofiaBump(0, dz >= 0 ? 1 : -0.2); else sofiaBump(dx, 0.4); }
   } };
   bonus.hz.push(h_); return h_;
 }
-let BALL_TEX = null;
-function sBola(d, x, ph, amp) {                                            // bola de praia quicando (a sombra no chão avisa onde cai)
-  BALL_TEX = BALL_TEX || ballTex(); const z = -d, ALT = 2.0;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshLambertMaterial({ map: BALL_TEX })); m.castShadow = true; scene.add(m);
+function flushRedes() {
+  const junta = (geos, mat) => { if (!geos.length) return; const m = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(geos), mat); m.castShadow = true; scene.add(m); geos.forEach(g => g.dispose()); geos.length = 0; };
+  junta(redeGeo.poste, lam('#e8e8ee')); junta(redeGeo.faixa, lam('#ffffff'));
+  junta(redeGeo.rede, new THREE.MeshBasicMaterial({ map: redeTex(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+}
+let VOLEI_TEX = null;
+function sBola(d, x, ph, amp) {                                            // bola de vôlei quicando (a sombra no chão avisa onde cai)
+  VOLEI_TEX = VOLEI_TEX || voleiTex(); const z = -d, ALT = 2.0;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshLambertMaterial({ map: VOLEI_TEX })); m.castShadow = true; scene.add(m);
   const dec = new THREE.Mesh(new THREE.CircleGeometry(0.9, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false, fog: false }));
   dec.rotation.x = -Math.PI / 2; scene.add(dec);
   const h = { type: 'bola', z, x: BON.x0 + x, rad: 1.1, reset() { h.upd(); }, upd() {
@@ -1598,60 +1774,62 @@ function sBola(d, x, ph, amp) {                                            // bo
   } };
   bonus.hz.push(h); return h;
 }
-function sPiao(d, x, amp, sp, ph, col) {                                   // pião girando que passeia de um lado ao outro
-  const z = -d, g = new THREE.Group(), giro = new THREE.Group(); scene.add(g); g.add(giro);
-  mesh3(new THREE.CylinderGeometry(0.85, 0.55, 0.5, 16), col, 0, 1.05, 0, giro); mesh3(new THREE.CylinderGeometry(0.55, 0.1, 0.55, 16), '#ffffff', 0, 0.55, 0, giro);
-  mesh3(new THREE.TorusGeometry(0.85, 0.07, 6, 20), '#ffd23f', 0, 1.3, 0, giro).rotation.x = Math.PI / 2;
-  mesh3(new THREE.CylinderGeometry(0.1, 0.1, 0.4, 8), '#7a5230', 0, 1.55, 0, giro); mesh3(new THREE.SphereGeometry(0.17, 10, 8), '#ff5a5f', 0, 1.8, 0, giro);
-  mesh3(new THREE.BoxGeometry(0.22, 0.12, 0.22), '#2b2540', 0.78, 1.3, 0, giro);
-  const h = { type: 'piao', z, x: BON.x0 + x, rad: 1.15, reset() { h.upd(); }, upd() {
+function sDisco(d, x, amp, sp, ph, label) {                                // disco de vinil girando e deslizando de um lado ao outro: é só pular por cima
+  const z = -d, R = 1.3, g = new THREE.Group(), giro = new THREE.Group(); scene.add(g); g.add(giro);
+  const prato = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.12, 32), [lam('#0d0d12'), new THREE.MeshLambertMaterial({ map: discoTex(label) }), lam('#0d0d12')]); prato.position.y = 0.1; prato.castShadow = true; giro.add(prato);
+  mesh3(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 8), '#d4af37', 0, 0.22, 0, giro);
+  const h = { type: 'disco', z, x: BON.x0 + x, rad: 1.4, reset() { h.upd(); }, upd() {
     h.x = BON.x0 + x + amp * Math.sin(bonus.clock * sp + ph);
-    g.position.set(h.x, 0, z); giro.rotation.y = bonus.clock * 11 + ph; g.rotation.z = 0.12 * Math.sin(bonus.clock * 7 + ph); g.rotation.x = 0.1 * Math.cos(bonus.clock * 7 + ph);
-    if (Math.hypot(sof.x - h.x, sof.z - z) < 1.15 && sof.y < 1.25) sofiaBump(sof.x - h.x, sof.z - z);
-  } };
-  bonus.hz.push(h); return h;
-}
-function sBambole(d, x, amp, sp, ph, ca, cb) {                             // bambolê deslizando no chão: é só pular por cima
-  const z = -d, g = new THREE.Group(), giro = new THREE.Group(); scene.add(g); g.add(giro);
-  const meia = (c, r0) => { const t = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.15, 10, 20, Math.PI), lam(c)); t.rotation.x = Math.PI / 2; t.rotation.z = r0; t.castShadow = true; giro.add(t); };
-  meia(ca, 0); meia(cb, Math.PI); giro.position.y = 0.16;
-  const h = { type: 'bambole', z, x: BON.x0 + x, rad: 1.6, reset() { h.upd(); }, upd() {
-    h.x = BON.x0 + x + amp * Math.sin(bonus.clock * sp + ph);
-    g.position.set(h.x, 0, z); giro.rotation.y = bonus.clock * 3 + ph; g.rotation.z = 0.07 * Math.sin(bonus.clock * 5 + ph);
-    const dx = sof.x - h.x, dz = sof.z - z;
-    if (Math.abs(Math.hypot(dx, dz) - 1.15) < 0.5 && sof.y < 0.4) sofiaBump(dx, dz);
+    g.position.set(h.x, 0, z); giro.rotation.y = bonus.clock * 5 + ph; g.rotation.z = 0.04 * Math.sin(bonus.clock * 4 + ph);
+    if (Math.hypot(sof.x - h.x, sof.z - z) < R - 0.05 && sof.y < 0.38) sofiaBump(sof.x - h.x, sof.z - z);
   } };
   bonus.hz.push(h); return h;
 }
 function sofiaHazards() {
-  // blocos de montar (de baixo, em fileiras com vãos), bolas quicando, piões e bambolês: do mais simples ao mais cheio
-  sBloco(32, -2.8, 0.8); sBloco(32, 2.8, 0.8);
-  sBloco(46, -3.4, 0.8); sBloco(46, 0, 0.8); sBloco(46, 3.4, 0.8);
-  sBloco(60, -3.6, 0.8); sBloco(60, -1.2, 0.8); sBloco(60, 1.2, 0.8); sBloco(60, 3.6, 0.8);
-  sBloco(74, -2.4, 0.9); sBloco(74, 2.4, 0.9);
+  // redes baixas (em fileiras com vãos), bolas de vôlei quicando e discos de vinil girando: do mais simples ao mais cheio
+  sRede(32, -2.8, 2.0); sRede(32, 2.8, 2.0);
+  sRede(46, -3.4, 2.2); sRede(46, 0, 2.2); sRede(46, 3.4, 2.2);
+  sRede(60, -3.6, 1.8); sRede(60, -1.2, 1.8); sRede(60, 1.2, 1.8); sRede(60, 3.6, 1.8);
+  sRede(74, -2.4, 2.4); sRede(74, 2.4, 2.4);
   sBola(92, -2.0, 0.0, 1.2); sBola(100, 2.2, 0.4, 1.2);
   sBola(112, -3.0, 0.0, 1.0); sBola(112, 1.0, 0.5, 1.0);
   sBola(124, -3.0, 0.0, 0.8); sBola(124, 0, 0.33, 0.8); sBola(124, 3.0, 0.66, 0.8);
-  sPiao(140, 0, 2.6, 1.3, 0, '#ff5a5f');
-  sPiao(152, -2.4, 1.6, 1.5, 0, '#4aa3ff'); sPiao(152, 2.4, 1.6, 1.5, Math.PI, '#a45ee0');
-  sPiao(166, 0, 3.0, 1.6, 1, '#3ddc97');
-  sPiao(178, -2.0, 1.8, 1.7, 0, '#ff8a3d'); sPiao(178, 2.0, 1.8, 1.7, Math.PI, '#ff7eb6');
-  sBambole(194, 0, 2.8, 1.2, 0, '#ff5a5f', '#ffd23f');
-  sBambole(204, -2.0, 1.9, 1.5, 0, '#4aa3ff', '#ffffff'); sBambole(204, 2.0, 1.9, 1.5, Math.PI, '#a45ee0', '#ffd23f');
-  sBambole(214, 0, 3.0, 1.4, 1, '#3ddc97', '#ffffff'); sBola(214, -3.0, 0.2, 0.8);
-  sBambole(226, -2.4, 1.6, 1.6, 0, '#ff8a3d', '#ffffff'); sBambole(226, 2.4, 1.6, 1.6, Math.PI, '#ff7eb6', '#ffd23f');
-  sBloco(240, -3.6, 0.8); sBloco(240, -1.2, 0.8); sBloco(240, 1.2, 0.8); sBloco(240, 3.6, 0.8);
+  sDisco(140, 0, 2.6, 1.3, 0, '#ff5fa2');
+  sDisco(152, -2.4, 1.6, 1.5, 0, '#ffd23f'); sDisco(152, 2.4, 1.6, 1.5, Math.PI, '#3ddcff');
+  sDisco(166, 0, 3.0, 1.6, 1, '#a45ee0');
+  sDisco(178, -2.0, 1.8, 1.7, 0, '#ff8a3d'); sDisco(178, 2.0, 1.8, 1.7, Math.PI, '#3ddc97');
+  sDisco(194, 0, 2.8, 1.2, 0, '#ff5fa2');
+  sDisco(204, -2.0, 1.9, 1.5, 0, '#3ddcff'); sDisco(204, 2.0, 1.9, 1.5, Math.PI, '#ffd23f');
+  sDisco(214, 0, 3.0, 1.4, 1, '#a45ee0'); sBola(214, -3.0, 0.2, 0.8);
+  sDisco(226, -2.4, 1.6, 1.6, 0, '#3ddc97'); sDisco(226, 2.4, 1.6, 1.6, Math.PI, '#ff8a3d');
+  sRede(240, -3.6, 1.8); sRede(240, -1.2, 1.8); sRede(240, 1.2, 1.8); sRede(240, 3.6, 1.8);
+  flushRedes();
+}
+/* notas musicais para coletar: uma fila ondulada pelo meio da quadra e arcos altos sobre as redes e os discos (a ponta do arco só pulando) */
+const NOTA_COR = ['#ff3cac', '#3ddcff', '#ffd23f', '#a45ee0', '#3ddc97'];
+function sofiaNotas() {
+  const lista = [], linhas = [32, 46, 60, 74, 92, 100, 112, 124, 140, 152, 166, 178, 194, 204, 214, 226, 240];
+  for (let d = 12; d <= 252; d += 9) if (!linhas.some(p => Math.abs(p - d) < 2.4)) lista.push([d, 2.8 * Math.sin(d * 0.07), 1.25]);
+  for (const d of [46, 74, 124, 152, 178, 204, 226, 240]) lista.push([d + 1.7, 0, 2.1], [d, 0, 3.0], [d - 1.7, 0, 2.1]);
+  const geos = [notaGeo(false), notaGeo(true)];
+  lista.forEach(([d, x, y], k) => {
+    const cor = NOTA_COR[k % NOTA_COR.length];
+    const m = new THREE.Mesh(geos[k % 2], new THREE.MeshLambertMaterial({ color: new THREE.Color(cor), emissive: new THREE.Color(cor).multiplyScalar(0.4) }));
+    const g = new THREE.Group(); g.add(m); m.scale.set(0.5, 0.5, 0.5); m.position.set(k % 2 ? -0.5 : -0.25, -0.5, 0); scene.add(g);
+    bonus.notes.push({ g, x: BON.x0 + x, y, z: -d, got: false, pop: 0, ph: k * 0.7 });
+  });
 }
 
-/* a Sofia: 11 anos, maria-chiquinha e vestido colorido */
+/* a Sofia: 11 anos, uniforme de vôlei, joelheiras, rabo de cavalo e fone no pescoço */
 function buildSofia() {
-  const g = new THREE.Group(), skin = lam('#ffd2ac'), cabelo = lam('#5a3418');
+  const g = new THREE.Group(), skin = lam('#ffd2ac'), cabelo = lam('#4a2a12'), camisa = lam('#13b5a6'), calcao = lam('#1b2a5e'), branco = lam('#ffffff'), preto = lam('#1b1b2f');
   const add = (m, x, y, z, p) => { m.position.set(x, y, z); m.castShadow = true; (p || g).add(m); return m; };
   const S = (r, w, h) => new THREE.SphereGeometry(r, w || 18, h || 14);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.56, 0.22, 20), lam('#ffd23f')), 0, 0.5, 0);          // saia em três faixas de cor
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.22, 20), lam('#4cc9f0')), 0, 0.7, 0);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.36, 0.34, 20), lam('#ff5fa2')), 0, 0.97, 0);
-  add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 20), lam('#ffffff')), 0, 0.84, 0).rotation.x = Math.PI / 2;   // faixa na cintura
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.36, 0.3, 20), calcao), 0, 0.64, 0);                    // calção com friso amarelo
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.03, 6, 20), lam('#ffd23f')), 0, 0.5, 0).rotation.x = Math.PI / 2;
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.31, 0.46, 20), camisa), 0, 1.0, 0);                     // camisa do time, com gola e número nas costas
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.03, 6, 20), branco), 0, 1.24, 0).rotation.x = Math.PI / 2;
+  const num = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), new THREE.MeshBasicMaterial({ map: numeroTex(), transparent: true, fog: false })); num.position.set(0, 1.02, -0.305); num.rotation.y = Math.PI; g.add(num);
   add(new THREE.Mesh(S(0.36, 24, 18), skin), 0, 1.38, 0);                                                      // cabeça
   add(new THREE.Mesh(new THREE.SphereGeometry(0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), cabelo), 0, 1.42, -0.04);   // cabelo
   add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.1), cabelo), 0, 1.58, 0.28);                           // franja
@@ -1660,38 +1838,39 @@ function buildSofia() {
   add(new THREE.Mesh(S(0.05, 8, 6), lam('#f0a77c')), 0, 1.3, 0.36);
   add(new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 10, Math.PI), lam('#c24a4a')), 0, 1.24, 0.34).rotation.z = Math.PI;   // sorriso
   [-1, 1].forEach(s => add(new THREE.Mesh(S(0.06, 8, 6), lam('#ff9fb8')), s * 0.24, 1.28, 0.28));             // bochechas
-  const tran = sx => {                                                                                       // maria-chiquinha: rabinho preso por uma liga colorida
-    const p = new THREE.Group(); p.position.set(sx * 0.42, 1.48, -0.02); g.add(p);
-    add(new THREE.Mesh(S(0.08, 10, 8), lam(sx < 0 ? '#ff5a5f' : '#4aa3ff')), 0, 0, 0, p);
-    add(new THREE.Mesh(S(0.14, 12, 10), cabelo), sx * 0.04, -0.2, 0, p).scale.set(1, 1.9, 1);
-    return p;
-  };
-  const pigL = tran(-1), pigR = tran(1);
+  const tail = new THREE.Group(); tail.position.set(0, 1.58, -0.3); g.add(tail);                               // rabo de cavalo alto, preso por uma liga rosa
+  add(new THREE.Mesh(S(0.085, 10, 8), lam('#ff5fa2')), 0, 0, 0, tail);
+  add(new THREE.Mesh(S(0.15, 12, 10), cabelo), 0, -0.22, -0.07, tail).scale.set(1, 1.9, 1);
+  add(new THREE.Mesh(S(0.1, 10, 8), cabelo), 0, -0.55, -0.1, tail).scale.set(1, 1.6, 1);
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.045, 8, 24), preto), 0, 1.07, 0).rotation.x = Math.PI / 2;      // fone no pescoço: arco e as duas conchas
+  [-1, 1].forEach(s => { add(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.1, 14), lam('#ff5fa2')), s * 0.33, 1.02, 0.12).rotation.z = Math.PI / 2; add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.12, 12), preto), s * 0.345, 1.02, 0.12).rotation.z = Math.PI / 2; });
   const mkArm = sx => {
-    const a = new THREE.Group(); a.position.set(sx * 0.34, 1.1, 0);
-    add(new THREE.Mesh(S(0.12, 12, 10), lam('#ff5fa2')), 0, -0.14, 0, a); add(new THREE.Mesh(S(0.1, 12, 10), skin), 0, -0.36, 0, a);
+    const a = new THREE.Group(); a.position.set(sx * 0.34, 1.12, 0);
+    add(new THREE.Mesh(S(0.12, 12, 10), camisa), 0, -0.14, 0, a); add(new THREE.Mesh(S(0.1, 12, 10), skin), 0, -0.36, 0, a);
     g.add(a); return a;
   };
   const armL = mkArm(-1), armR = mkArm(1);
-  const mkFoot = sx => {
-    const f = new THREE.Group(); f.position.set(sx * 0.15, 0.2, 0);
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 8), skin), 0, 0.02, 0, f);
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.32), lam('#e84393')), 0, -0.1, 0.05, f);
-    g.add(f); return f;
+  const mkLeg = sx => {                                                                                      // perna: coxa, joelheira preta, meia e tênis branco
+    const l = new THREE.Group(); l.position.set(sx * 0.13, 0.52, 0);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.3, 10), skin), 0, -0.15, 0, l);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.17, 12), preto), 0, -0.3, 0.01, l);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.17, 10), branco), 0, -0.42, 0, l);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.09, 0.31), branco), 0, -0.5, 0.05, l); add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.32), lam('#ff5fa2')), 0, -0.545, 0.05, l);
+    g.add(l); return l;
   };
-  const footL = mkFoot(-1), footR = mkFoot(1);
+  const legL = mkLeg(-1), legR = mkLeg(1);
   const lab = makeLabel(SOFIA.nome, '#e84393', 1.7, 0.43); lab.position.y = 2.2; g.add(lab);
   g.scale.set(0.92, 0.92, 0.92); g.visible = false; scene.add(g);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color('#e84393'), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; ring.visible = false; scene.add(ring);
-  bonus.char = { g, armL, armR, footL, footR, pigL, pigR, ring };
+  bonus.char = { g, armL, armR, legL, legR, tail, ring };
 }
 
-/* o último bloco (cópia do bloco do mundo principal) preso por 8 balões */
+/* o último bloco (cópia do bloco do mundo principal) preso por 8 balões; as cortadas são bolas de vôlei que voam até eles */
 function sofiaFinale() {
-  const X0 = BON.x0, pal = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.2, 40), lam('#ffffff'));
+  const X0 = BON.x0, pal = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.2, 40), lam('#2f7fd6'));
   pal.position.set(X0, 0.1, BON.zb + 1); pal.receiveShadow = true; scene.add(pal);
-  const anel = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.22, 8, 48), lam('#ffd23f')); anel.rotation.x = Math.PI / 2; anel.position.set(X0, 0.2, BON.zb + 1); scene.add(anel);
+  const anel = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.22, 8, 48), lam('#ffffff')); anel.rotation.x = Math.PI / 2; anel.position.set(X0, 0.2, BON.zb + 1); scene.add(anel);
   const blk = new THREE.Mesh(new THREE.BoxGeometry(BS, BS, BS), blockMats(TEX.locked, '#000000'));
   blk.scale.set(1.8, 1.8, 1.8); blk.position.set(X0, 0.2 + BS * 0.9, BON.zb); blk.castShadow = true; scene.add(blk); bonus.blk = blk;
   for (let k = 0; k < BON.n; k++) {
@@ -1700,12 +1879,17 @@ function sofiaFinale() {
     mesh3(new THREE.ConeGeometry(0.16, 0.3, 8), col, 0, -1.2, 0, g).rotation.x = Math.PI;
     g.visible = false; scene.add(g);
     const str = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 4), lam('#ffffff')); str.visible = false; scene.add(str);
-    bonus.balloons.push({ g, str, col, k, popped: false });
+    bonus.balloons.push({ g, str, col, k, popped: false, fly: 0 });
+  }
+  VOLEI_TEX = VOLEI_TEX || voleiTex();
+  for (let k = 0; k < 3; k++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 10), new THREE.MeshLambertMaterial({ map: VOLEI_TEX })); m.visible = false; m.castShadow = false; scene.add(m);
+    bonus.balls.push({ m, on: false, t: 0, d: 0.3, k: 0, from: new THREE.Vector3(), to: new THREE.Vector3() });
   }
 }
 function buildBonus() {
   if (!BONUS_LIGADO) return;
-  sofiaWorld(); sofiaHazards(); buildSofia(); sofiaFinale();
+  sofiaWorld(); sofiaHazards(); sofiaNotas(); buildSofia(); sofiaFinale();
 }
 
 /* entrada da Sofia: analógico esquerdo (ou direcional) anda, ✕ pula; vale qualquer controle ligado. O teclado também serve (setas/WASD + Espaço/Enter). */
@@ -1739,8 +1923,10 @@ function sofiaThreat() {                               // tem algo vindo na fren
   return false;
 }
 function bonusStart() {
-  bonus.on = true; bonus.fin = false; bonus.ph = 'run'; bonus.t = 0; bonus.clock = 0; bonus.idle = 0; bonus.auto = false; bonus.popped = 0; bonus.autoT = 0; bonus.endT = 0; bonus.bumps = 0; bonus.jumps = 0; bonus.prog = 0;
-  bonus.balloons.forEach(b => { b.popped = false; });
+  bonus.on = true; bonus.fin = false; bonus.ph = 'run'; bonus.t = 0; bonus.clock = 0; bonus.idle = 0; bonus.auto = false; bonus.popped = 0; bonus.bursts = 0; bonus.autoT = 0; bonus.endT = 0; bonus.bumps = 0; bonus.jumps = 0; bonus.prog = 0; bonus.got = 0;
+  bonus.balloons.forEach(b => { b.popped = false; b.fly = 0; });
+  bonus.balls.forEach(q => { q.on = false; q.m.visible = false; });
+  bonus.notes.forEach(n => { n.got = false; n.pop = 0; n.g.visible = true; });
   bonus.order = bonus.balloons.map((_, i) => i); for (let i = bonus.order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0, t = bonus.order[i]; bonus.order[i] = bonus.order[j]; bonus.order[j] = t; }
   bonus.prev = {}; sofiaInput();                        // anota o que já está apertado, para não pular nem estourar sem querer
   Object.assign(sof, { x: BON.x0, y: 0, z: 1.5, vx: 0, vy: 0, vz: 0, ground: true, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, face: Math.PI, anim: 0, wob: 0, hop: 0 });
@@ -1749,17 +1935,24 @@ function bonusStart() {
   const zp = blocks[5].z + 4.5;                         // quando voltarem, os dois já estão perto do último bloco
   players.forEach((p, i) => { p.x = i ? 3 : -3; p.z = zp; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0; p.safe = { x: p.x, y: 0, z: zp }; });
   snapCamera(); flash = 0.6; sfx.open(); aviso('Agora é a vez da ' + SOFIA.nome + ', a irmã mais velha!', 3.4);
+  musicStart();
 }
-function popNext() {
+function popNext() {                                     // a cortada: a bola sai da mão da Sofia e voa até o balão, que estoura quando ela chega (a conta já vale na hora)
   const k = bonus.order.find(i => !bonus.balloons[i].popped); if (k === undefined) return;
-  const b = bonus.balloons[k]; b.popped = true; bonus.popped++;
+  const b = bonus.balloons[k]; b.popped = true; b.fly = 0.3; bonus.popped++;
+  const q = bonus.balls.find(o => !o.on) || bonus.balls[0];
+  q.on = true; q.t = 0; q.d = 0.3; q.k = k; q.from.set(sof.x, sof.y + 2.3, sof.z - 0.2); q.to.copy(b.g.position); q.m.visible = true; q.m.position.copy(q.from);
+  sfx.spike(); rumbleAll(0.25, 0.4, 90);
+}
+function burstBalloon(k) {
+  const b = bonus.balloons[k]; b.fly = 0; b.g.visible = b.str.visible = false; bonus.bursts++;
   const { x, y, z } = b.g.position, cols = [b.col, '#ffffff', '#ffe066'];
   for (let j = 0; j < 36; j++) {
     const a = Math.random() * 6.283, e = Math.random() * 3.14 - 1.57, sp = 3 + Math.random() * 5;
     emit(x, y, z, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 2, Math.sin(a) * Math.cos(e) * sp, cols[j % 3], 0.9, 1.3 + Math.random() * 0.8, 6);
   }
-  b.g.visible = b.str.visible = false; sfx.pop(); rumbleAll(0.3, 0.6, 110);
-  if (bonus.popped >= BON.n) {
+  sfx.pop(); rumbleAll(0.3, 0.6, 110);
+  if (bonus.bursts >= BON.n) {
     bonus.fin = true; bonus.endT = 2.0; sfx.open(); sfx.fanfare();
     if (bonus.blk) { bonus.blk.material = blockMats(TEX.active, '#3a2a00'); sparkle(bonus.blk.position.x, bonus.blk.position.y, bonus.blk.position.z, 50); }
     aviso('O último bloco foi liberado!', 2.4);
@@ -1767,14 +1960,21 @@ function popNext() {
 }
 function bonusFinish() {
   bonus.on = false; bonus.fin = false; bonus.ph = 'off'; bonus.done = true; bonus.pending = false;
-  bonus.balloons.forEach(b => { b.popped = true; b.g.visible = b.str.visible = false; });
+  bonus.balloons.forEach(b => { b.popped = true; b.fly = 0; b.g.visible = b.str.visible = false; });
+  bonus.balls.forEach(q => { q.on = false; q.m.visible = false; });
   if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
-  snapCamera(); flash = 0.7; sfx.fanfare();
+  musicStop(); snapCamera(); flash = 0.7; sfx.fanfare();
   say('Papai e Mamãe voltaram! Agora o último bloco!', 3);
 }
 function bonusSkip() {                                   // ensaio (N) e atalho de emergência
   if (bonus.pending) { bonus.pending = false; bonus.done = true; return; }
   if (bonus.on) bonusFinish();
+}
+function coletaNotas() {                                 // tocou numa nota (na altura do corpo): coleta; é só um bônus, ninguém perde por não pegar
+  for (const n of bonus.notes) {
+    if (n.got || Math.abs(sof.z - n.z) > 1.0 || Math.abs(sof.x - n.x) > 1.15 || Math.abs(n.y - (sof.y + 1.0)) > 1.15) continue;
+    n.got = true; n.pop = 0.35; bonus.got++; sfx.nota(bonus.got); sparkle(n.x, n.y, n.z, 8);
+  }
 }
 function sofiaStep(dt) {
   const s = sof, I = sofiaInput(), fase = bonus.ph;
@@ -1808,7 +2008,8 @@ function sofiaStep(dt) {
   bonus.prog = clamp(-s.z / BON.len, 0, 1);
   if (fase === 'run') {
     if (!carry) bonus.hz.forEach(h => h.upd());
-    if (s.z <= -BON.len) { bonus.ph = 'walk'; sfx.letter(2); sparkle(s.x, 1.5, s.z, 40); aviso('Chegou! Agora estoure os balões!', 2.6); }
+    coletaNotas();
+    if (s.z <= -BON.len) { bonus.ph = 'walk'; sfx.letter(2); sparkle(s.x, 1.5, s.z, 40); aviso('Chegou! Hora das cortadas!', 2.2); }
   } else if (fase === 'pop' && !bonus.fin) {
     if (s.hop > 0) s.hop -= dt;
     if (I.edge) { popNext(); s.hop = 0.35; if (s.ground) { s.vy = 5.5; s.ground = false; } }
@@ -1820,19 +2021,25 @@ function bonusUpdate(dt) {
   if (!bonus.on) return;
   bonus.t += dt;
   if (bonus.ph === 'run') bonus.clock += dt;
+  musicTick();
+  for (const q of bonus.balls) if (q.on) {                // as bolas das cortadas voam até o balão
+    q.t += dt; const u = Math.min(1, q.t / q.d), b = bonus.balloons[q.k]; q.to.copy(b.g.position);
+    q.m.position.lerpVectors(q.from, q.to, u); q.m.rotation.x += 0.5; q.m.rotation.z += 0.3;
+    if (u >= 1) { q.on = false; q.m.visible = false; burstBalloon(q.k); }
+  }
   if (bonus.fin) { bonus.endT -= dt; if (bonus.endT <= 0) { bonusFinish(); return; } }
   sofiaStep(dt);
 }
 function bonusHint() {
   if (bonus.fin) return 'O último bloco foi liberado!';
-  if (bonus.ph === 'walk') return 'Chegou! Agora é só estourar os balões.';
-  if (bonus.ph === 'pop') return SOFIA.nome + ': aperte ✕ para estourar os balões! (' + bonus.popped + '/' + BON.n + ')';
+  if (bonus.ph === 'walk') return 'Chegou! Agora é só dar as cortadas nos balões.';
+  if (bonus.ph === 'pop') return SOFIA.nome + ': aperte ✕ para dar uma cortada e estourar os balões! (' + bonus.popped + '/' + BON.n + ')';
   if (bonus.auto) return SOFIA.nome + ' segue sozinha! Mexa o analógico para assumir.';
-  return SOFIA.nome + ': analógico anda, ✕ pula. Bater num brinquedo só empurra um pouco!';
+  return SOFIA.nome + ': analógico anda, ✕ pula. Pegue as notas ♪! Bater só empurra um pouco.';
 }
-function bonusFrame(dt) {                                // Sofia, trenzinho e balões (só desenho; a lógica está em bonusUpdate)
+function bonusFrame(dt) {                                // Sofia, palco, luzes, notas e balões (só desenho; a lógica está em bonusUpdate)
   const c = bonus.char; if (!c) return;
-  const s = sof, g = c.g, on = bonus.on;
+  const s = sof, g = c.g, on = bonus.on, beat = musicBeat(), kick = Math.pow(1 - (beat % 1), 4);
   g.visible = on && !(s.invul > 0 && Math.floor(T * 14) % 2); c.ring.visible = on;
   if (on) {
     g.position.set(s.x, s.y, s.z);
@@ -1845,20 +2052,32 @@ function bonusFrame(dt) {                                // Sofia, trenzinho e b
     }
     s.anim += sp * dt * 1.7;
     const air = !s.ground, sw = air ? 0.5 : Math.sin(s.anim * 2.6) * Math.min(1, sp / 4);
-    c.footL.position.z = sw * 0.25; c.footR.position.z = -sw * 0.25;
+    c.legL.rotation.x = air ? -0.7 : sw * 0.9; c.legR.rotation.x = air ? 0.35 : -sw * 0.9;
     c.armL.rotation.x = air ? -2.4 : -sw * 0.9; c.armR.rotation.x = air ? -2.4 : sw * 0.9;
-    if (bonus.ph === 'pop' || bonus.fin) { c.armL.rotation.x = c.armR.rotation.x = -2.6 + (s.hop > 0 ? 0.4 : 0); }
-    c.pigL.rotation.z = 0.12 + sw * 0.3 + Math.min(0.5, sp * 0.03); c.pigR.rotation.z = -0.12 + sw * 0.3 - Math.min(0.5, sp * 0.03);   // as chiquinhas balançam
+    if (bonus.ph === 'pop' || bonus.fin) {                                                                 // cortada: braço esquerdo levanta a bola, o direito desce batendo
+      c.armL.rotation.x = -2.8; c.armR.rotation.x = s.hop > 0 ? -3.0 + (1 - s.hop / 0.35) * 2.5 : -2.9;
+    }
+    c.tail.rotation.x = 0.3 + Math.min(0.7, sp * 0.06) + sw * 0.18 + (air ? 0.35 : 0); c.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, sp / 3);   // o rabo de cavalo balança
     const st = clamp(s.vy * 0.012, -0.1, 0.12), k = 0.92;
     g.scale.set(k * (1 - st * 0.6), k * (1 + st), k * (1 - st * 0.6));
-    g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                                                  // balança ao bater num brinquedo
+    g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                  // balança ao bater num obstáculo
     g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
     c.ring.position.set(s.x, 0.04, s.z); const rk = clamp(1 - s.y * 0.08, 0.55, 1); c.ring.scale.set(rk, rk, rk);
   }
-  if (bonus.train) { bonus.train.position.z = -(BON.len + 70) + ((T * 9) % (BON.len + 100)); bonus.train.visible = true; }
+  const sh = bonus.show;
+  if (sh) {
+    sh.luzes.forEach(l => { l.piv.rotation.z = l.sg * (0.3 + Math.sin(T * 0.9 + l.ph) * 0.35); l.piv.rotation.x = Math.cos(T * 0.7 + l.ph) * (l.palco ? 0.5 : 0.25); });
+    sh.woofers.forEach(w => { const e = 1 + 0.16 * kick; w.scale.set(e, e, 1 + 0.5 * kick); });
+    sh.bolaEsp.rotation.y = T * 0.6;
+  }
+  bonus.notes.forEach(n => {                             // as notas giram e balançam; ao coletar, sobem e somem
+    if (n.got) { if (n.pop > 0) { n.pop -= dt; n.g.position.set(n.x, n.y + (0.35 - n.pop) * 3, n.z); n.g.scale.setScalar(Math.max(0.01, n.pop / 0.35)); } else n.g.visible = false; return; }
+    n.g.visible = on; n.g.scale.setScalar(1); n.g.position.set(n.x, n.y + Math.sin(T * 2.4 + n.ph) * 0.12, n.z); n.g.rotation.y = T * 2.2 + n.ph;
+  });
   const blk = bonus.blk;
   bonus.balloons.forEach(b => {
-    if (!on || b.popped || !blk) { b.g.visible = false; b.str.visible = false; return; }
+    if (!on || (b.popped && b.fly <= 0) || !blk) { b.g.visible = false; b.str.visible = false; return; }
+    if (b.fly > 0) b.fly -= dt;
     const a = b.k * (Math.PI * 2 / BON.n) + 0.3 + Math.sin(T * 0.4 + b.k) * 0.12, r = 4.4 + (b.k % 2) * 1.6;
     const x = blk.position.x + Math.cos(a) * r, y = blk.position.y + 3.0 + (b.k % 3) * 1.0 + Math.sin(T * 1.3 + b.k * 1.7) * 0.35, z = blk.position.z + Math.sin(a) * r * 0.6;
     b.g.position.set(x, y, z); b.g.visible = true;
@@ -1868,16 +2087,19 @@ function bonusFrame(dt) {                                // Sofia, trenzinho e b
   });
 }
 function uiSofia() {
-  const on = bonus.on && bonus.ph === 'run';
+  const on = bonus.on;
   $('sprog').classList.toggle('on', on);
-  if (on) $('sprogf').style.width = Math.round(bonus.prog * 100) + '%';
+  if (on) { $('sprogf').style.width = Math.round(bonus.prog * 100) + '%'; setText($('snotas'), '♪ ' + bonus.got + '/' + bonus.notes.length); }
 }
 
 function novidadesReset() {                              // resetGame (R depois da revelação, novo jogo)
   pistas.pending = pistas.on = pistas.done = false; pistas.ph = 'off'; pistas.t = 0; pistas.k = 1; pistas.wait = 0;
   lanes.forEach(laneReset);
   bonus.pending = bonus.on = bonus.done = bonus.fin = false; bonus.ph = 'off'; bonus.t = 0; bonus.clock = 0; bonus.idle = 0; bonus.auto = false; bonus.popped = 0; bonus.bumps = 0; bonus.jumps = 0; bonus.prog = 0;
-  bonus.balloons.forEach(b => { b.popped = false; b.g.visible = b.str.visible = false; });
+  bonus.got = 0; bonus.bursts = 0; musicStop();
+  bonus.balloons.forEach(b => { b.popped = false; b.fly = 0; b.g.visible = b.str.visible = false; });
+  bonus.balls.forEach(q => { q.on = false; q.m.visible = false; });
+  bonus.notes.forEach(n => { n.got = false; n.pop = 0; n.g.visible = false; });
   bonus.hz.forEach(h => h.reset());
   if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
   avisoT = 0; $('aviso').classList.remove('on'); $('split').classList.remove('on');
@@ -1940,6 +2162,22 @@ function camTargets(out) {
 }
 const ct = { p: new THREE.Vector3(), l: new THREE.Vector3() };
 function snapCamera() { camTargets(ct); camPos.copy(ct.p); camLook.copy(ct.l); }
+
+/* A placa grande do início ("Menino ou menina?") fica no alto, à frente de quem sobe pela primeira fase. Quando a câmera subia (os dois
+   separados, pulos) ela passava a ficar entre a câmera e os jogadores e cobria a tela. Agora ela some, com folga, sempre que entra no
+   campo de visão da câmera (testado com um campo de visão 45% maior) e volta quando sai. */
+let startBanner = null, placaA = 1;
+const placaCam = new THREE.PerspectiveCamera(48 * 1.45, 1, 0.1, 70), placaFr = new THREE.Frustum(), placaM = new THREE.Matrix4();
+function placaGuard(dt) {
+  const b = startBanner; if (!b) return;
+  placaCam.aspect = camera.aspect; placaCam.position.copy(camera.position); placaCam.quaternion.copy(camera.quaternion);
+  placaCam.updateProjectionMatrix(); placaCam.updateMatrixWorld();
+  placaM.multiplyMatrices(placaCam.projectionMatrix, placaCam.matrixWorldInverse); placaFr.setFromProjectionMatrix(placaM);
+  b.updateMatrixWorld();
+  const quer = placaFr.intersectsObject(b) ? 0 : 1;
+  placaA += (quer - placaA) * (1 - Math.exp(-(quer < placaA ? 14 : 3) * dt));
+  b.material.opacity = placaA; b.visible = placaA > 0.02;
+}
 
 let lastFrame = performance.now();
 function frame(dt) {
@@ -2025,6 +2263,7 @@ function frame(dt) {
   camera.position.copy(camPos);
   if (shake > 0.05) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake * 0.07, (Math.random() - .5) * shake * 0.07, (Math.random() - .5) * shake * 0.07));
   camera.lookAt(camLook);
+  placaGuard(dt);
   laneCamsFrame(dt);
   bonusFrame(dt);
   updateParticles(dt);
@@ -2202,6 +2441,7 @@ if (import.meta.env && import.meta.env.DEV) {
   window.__game = {
     players, blocks, solids, stage1, elev, simon, fin, pads, sweepers, plates, scene, camera,
     pistas, lanes, LANE, bonus, BON,            // novidades: pistas em tela dividida e fase bônus (ver PISTAS_LIGADAS e BONUS_LIGADO)
+    musica: MUS,                                // trilha gerada da fase da Sofia (estado)
     keys,
     update, frame, renderFrame,
     get state()    { return state; },

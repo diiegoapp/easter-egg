@@ -78,6 +78,17 @@ globalThis.fetch = async (url, init = {}) => {
   return resp(200, { ok: true, r: encodeSexo('a', rnd(9)), n: encodeNome('Maria José', rnd(4)) });
 };
 
+// áudio falso: conta o que o jogo agenda (osciladores, ruído, ganhos) e deixa o relógio do áudio andar junto com o do teste
+const audio = { osc: 0, gain: 0, fonte: 0, buf: 0, comp: 0, filtro: 0 }, relogios = [];
+class ParamFalso { constructor(v = 0) { this.value = v; } setValueAtTime() { return this; } linearRampToValueAtTime() { return this; } exponentialRampToValueAtTime() { return this; } cancelScheduledValues() { return this; } }
+const noFalso = () => ({ connect() {}, disconnect() {} });
+win.AudioContext = class { constructor() { this.currentTime = 0; this.sampleRate = 8000; this.state = 'running'; this.destination = noFalso(); relogios.push(this); }
+  resume() {} createOscillator() { audio.osc++; return { ...noFalso(), type: '', frequency: new ParamFalso(), start() {}, stop() {} }; }
+  createGain() { audio.gain++; return { ...noFalso(), gain: new ParamFalso(1) }; }
+  createBuffer(c, n) { audio.buf++; return { getChannelData: () => new Float32Array(n) }; }
+  createBufferSource() { audio.fonte++; return { ...noFalso(), buffer: null, start() {}, stop() {} }; }
+  createBiquadFilter() { audio.filtro++; return { ...noFalso(), type: '', frequency: { value: 0 } }; }
+  createDynamicsCompressor() { audio.comp++; return noFalso(); } };
 globalThis.window = win;
 globalThis.document = {
   getElementById: id => els[id] || (els[id] = mkEl()),
@@ -96,7 +107,7 @@ if (!G) { process.stderr.write('window.__game não foi exposto (veja o contrato 
 // 3) utilitários de teste
 const dt = 1 / 60;
 let frames = 0;                                                  // quadros simulados até agora (para medir tempos)
-const step = n => { for (let i = 0; i < n; i++) { G.update(dt); G.frame(dt); frames++; } };
+const step = n => { for (let i = 0; i < n; i++) { relogios.forEach(r => { r.currentTime += dt; }); G.update(dt); G.frame(dt); frames++; } };
 let falhas = 0;
 const check = (ok, msg) => { out_((ok ? 'OK    ' : 'FALHA ') + msg); if (!ok) falhas++; };
 const key = (type, code) => win.listeners[type]({ code, target: { tagName: 'BODY' }, preventDefault() {} });
@@ -181,7 +192,7 @@ check(P.z < zIni - 3 && P.x < -100, 'na pista o Papai corre para frente');
 check(Math.hypot(P.x - M.x, P.z - M.z) > 100 && P.x < -100, 'a corda entre os dois não vale nas pistas');
 check(L0.hz.length >= 14 && L1.hz.length >= 14, 'as duas pistas têm obstáculos de verdade');
 const tipos = L => new Set(L.hz.map(h => h.type));
-check(['bug', 'cable', 'bsod'].every(t => tipos(L0).has(t)) && ['stamp', 'papers', 'clip', 'clock'].every(t => tipos(L1).has(t)), 'Papai: bugs, cabos e telas azuis. Mamãe: carimbos, papéis, clipes e relógio de prazo');
+check(['bug', 'cable', 'bsod'].every(t => tipos(L0).has(t)) && ['stamp', 'papers', 'clip', 'clock'].every(t => tipos(L1).has(t)), 'Papai: bugs, cabos e telas azuis. Mamãe: carimbos, pilhas de malas, malas/carrinhos rolando e relógio de embarque');
 
 // obstáculos do Papai
 const bug = L0.hz.find(h => h.type === 'bug');
@@ -205,13 +216,14 @@ tp(P, L0.x0 + 30, L0.cps[2] - 5, -8.9); step(10);
 check(P.y > -5 && Math.abs(P.z - (L0.cps[2] - 2)) < 1.5 && Math.abs(P.x - L0.x0) < 2, 'quem cai da pista volta ao último ponto de retorno'); solta();
 
 // obstáculos da Mamãe
-check(L1.hz.some(h => h.type === 'stamp' && h.kind === 'urgente') && L1.hz.some(h => h.type === 'stamp' && h.kind === 'caneta'), 'pista da Mamãe: carimbos "URGENTE" e canetas de assinatura');
+check(L1.hz.some(h => h.type === 'stamp' && h.kind === 'passaporte') && L1.hz.some(h => h.type === 'stamp' && h.kind === 'atrasado'), 'pista da Mamãe: carimbos de passaporte e placas "Voo atrasado"');
+check(L1.hz.some(h => h.type === 'clip' && h.kind === 'mala') && L1.hz.some(h => h.type === 'clip' && h.kind === 'carrinho') && L1.hz.some(h => h.type === 'papers'), 'pista da Mamãe: malas com rodinhas, carrinhos de bagagem e pilhas de malas');
 const carimbo = L1.hz.find(h => h.type === 'stamp');
 L1.clock = 2.7 - carimbo.ph + carimbo.per * 3; tp(M, carimbo.sx, carimbo.z); step(2);
 check(M.stun >= 0.9 && M.flat > 0, 'o carimbo gigante que bate amassa quem está embaixo'); solta();
 const pilha = L1.hz.find(h => h.type === 'papers');
 L1.clock = 5.2 - pilha.ph + pilha.per * 3; tp(M, pilha.sx, pilha.z); step(2);
-check(M.stun > 0, 'a pilha de papéis que desaba derruba quem está no caminho'); solta();
+check(M.stun > 0, 'a pilha de malas que desaba derruba quem está no caminho'); solta();
 const clipe = L1.hz.find(h => h.type === 'clip');
 tp(M, clipe.x, clipe.z); step(2);
 check(M.stun > 0, 'o clipe que rola derruba a Mamãe'); solta();
@@ -272,7 +284,9 @@ check(G.cur === 5, 'Papai bate no último N');
 
 // ---- novidade 2: fase bônus da Sofia (depois da memória, antes do bloco final) ----
 check(G.bonus.pending && !G.bonus.on && !G.bonus.done, 'depois da última letra o bônus fica agendado');
+const osc0 = audio.osc;
 check(ate(() => G.bonus.on, 400), 'o bônus da Sofia começa logo depois da letra');
+check(G.musica.on && G.bonus.notes.length >= 30 && G.bonus.got === 0 && els.snotas.textContent === '♪ 0/' + G.bonus.notes.length, 'começa a trilha da Sofia e o contador de notas aparece zerado (♪ 0/' + G.bonus.notes.length + ')');
 const S = G.bonus.s, X0 = G.BON.x0;
 step(2);
 check(/Sofia/.test(els.aviso.textContent) && /irmã mais velha/.test(els.aviso.textContent), 'aparece o aviso "Agora é a vez da Sofia, a irmã mais velha!"');
@@ -296,11 +310,20 @@ check(G.bonus.jumps === 0 && S.y === 0, 'só o ✕ pula: o ○ não faz nada');
 padS.buttons[0].pressed = true; passo(8);
 check(S.y > 0.3 && G.bonus.jumps === 1, '✕ pula');
 padS.buttons[0].pressed = false; passo(60);
-// bater num brinquedo só empurra um pouco: sem perder, sem game over
-const tijolo = G.bonus.hz.find(h => h.type === 'bloco');
+// notas musicais: tocar numa nota (na altura do corpo) coleta; o contador sobe; sem som de perda e sem obrigação
+const nota = G.bonus.notes.find(n => !n.got && n.z < -20), gN = G.bonus.got;
+Object.assign(S, { x: nota.x, z: nota.z, y: Math.max(0, nota.y - 1.0), vx: 0, vy: 0, vz: 0, stun: 0, invul: 0 }); passo(1);
+check(nota.got && G.bonus.got >= gN + 1 && els.snotas.textContent === '♪ ' + G.bonus.got + '/' + G.bonus.notes.length, 'tocar numa nota musical coleta e o contador sobe (♪ ' + G.bonus.got + '/' + G.bonus.notes.length + ')');
+passo(30); check(!nota.g.visible, 'a nota coletada some');
+const gN2 = G.bonus.got; Object.assign(S, { x: nota.x, z: nota.z, y: 0, vx: 0, vy: 0, vz: 0 }); passo(2);
+check(G.bonus.got === gN2, 'a mesma nota não conta duas vezes');
+const alta = G.bonus.notes.find(n => !n.got && n.y > 2.5 && n.z < -20);
+if (alta) { Object.assign(S, { x: alta.x, z: alta.z, y: 0, vx: 0, vy: 0, vz: 0, stun: 0, invul: 0 }); const g3 = G.bonus.got; passo(1); check(!alta.got && G.bonus.got === g3, 'as notas altas (dos arcos) só se pega pulando'); }
+// bater numa rede de vôlei só empurra um pouco: sem perder, sem game over
+const tijolo = G.bonus.hz.find(h => h.type === 'rede');
 Object.assign(S, { x: tijolo.x, z: tijolo.z + 3, y: 0, vx: 0, vy: 0, vz: 0, stun: 0, invul: 0 });
 const b0 = G.bonus.bumps; padS.axes[1] = -1;
-check(ate(() => G.bonus.bumps > b0, 120), 'andar de frente num bloco de montar dá uma batida');
+check(ate(() => G.bonus.bumps > b0, 120), 'andar de frente numa rede de vôlei dá uma batida');
 check(S.vz > 1 && S.stun > 0, 'a batida só empurra a Sofia um pouco para trás');
 step(15); padS.axes[1] = 0; passo(40);
 check(S.z > tijolo.z + 0.9 && G.state === 'play' && G.bonus.on, 'depois da batida ela segue no jogo (nada de perder)');
@@ -308,7 +331,7 @@ Object.assign(S, { x: tijolo.x, z: tijolo.z + 4, y: 0, vx: 0, vy: 0, vz: 0, stun
 const b1 = G.bonus.bumps; padS.axes[1] = -1; let pulou = false;
 for (let i = 0; i < 90 && S.z > tijolo.z - 2.5; i++) { const pular = S.z - tijolo.z < 2.4 && S.ground && !pulou; if (pular) pulou = true; padS.buttons[0].pressed = pular || (pulou && S.y > 0); passo(1); }
 padS.buttons[0].pressed = false; padS.axes[1] = 0; passo(20);
-check(pulou && G.bonus.bumps === b1 && S.z < tijolo.z - 1, 'pulando com o ✕ na hora certa ela passa por cima do bloco sem bater');
+check(pulou && G.bonus.bumps === b1 && S.z < tijolo.z - 1, 'pulando com o ✕ na hora certa ela passa por cima da rede sem bater');
 // 5 segundos sem comando: ela segue e pula sozinha
 Object.assign(S, { x: X0, z: -41, y: 0, vx: 0, vy: 0, vz: 0, stun: 0, invul: 0 });
 G.bonus.idle = 0; const j0 = G.bonus.jumps, b2 = G.bonus.bumps; passo(60 * 4);
@@ -323,15 +346,20 @@ Object.assign(S, { x: X0 + 1, z: -G.BON.len + 1, y: 0, vx: 0, vy: 0, vz: 0, stun
 check(ate(() => G.bonus.ph === 'walk', 200), 'ao cruzar a linha de chegada ela vai até os balões');
 check(ate(() => G.bonus.ph === 'pop', 60 * 8), 'e para diante do último bloco para estourar os balões');
 check(G.bonus.balloons.filter(b => b.g.visible).length === G.BON.n, 'os 8 balões aparecem presos ao bloco');
+check(G.musica.on && G.musica.step > 100 && audio.osc - osc0 > 100, 'a trilha gerada toca durante a fase (' + G.musica.step + ' passos, ' + (audio.osc - osc0) + ' osciladores agendados)');
 G.bonus.idle = 0; padS.buttons[1].pressed = true; passo(8); padS.buttons[1].pressed = false; passo(8);
-check(G.bonus.popped === 0, 'estourando: o ○ não estoura balão');
-press(['Space'], 8); check(G.bonus.popped === 1, 'o ✕ (Espaço) estoura um balão');
-press(['Enter'], 8); check(G.bonus.popped === 2, 'Enter estoura outro');
-press(['Space'], 120); check(G.bonus.popped === 3, 'segurar o botão não estoura mais de um balão');
-padS.buttons[0].pressed = true; passo(6); padS.buttons[0].pressed = false; passo(6);
-check(G.bonus.popped === 4 && G.bonus.balloons.filter(b => b.popped).length === 4 && G.bonus.balloons.filter(b => b.g.visible).length === 4, 'o ✕ de um controle estoura um; os estourados somem e os outros continuam');
+check(G.bonus.popped === 0, 'cortada: o ○ não faz nada');
+press(['Space'], 8); check(G.bonus.popped === 1, 'o ✕ (Espaço) dá uma cortada: a bola sai da Sofia rumo a um balão');
+check(G.bonus.balls.some(q => q.on && q.m.visible) && G.bonus.bursts === 0, 'a bola da cortada está voando e o balão ainda não estourou');
+step(30); check(G.bonus.bursts === 1 && G.bonus.balloons.filter(b => b.g.visible).length === G.BON.n - 1, 'a bola chega e o balão estoura');
+press(['Enter'], 8); check(G.bonus.popped === 2, 'Enter dá outra cortada');
+press(['Space'], 120); check(G.bonus.popped === 3, 'segurar o botão não dá mais de uma cortada');
+padS.buttons[0].pressed = true; passo(6); padS.buttons[0].pressed = false; passo(40);
+check(G.bonus.popped === 4 && G.bonus.bursts === 4 && G.bonus.balloons.filter(b => b.popped).length === 4 && G.bonus.balloons.filter(b => b.g.visible).length === 4, 'o ✕ de um controle estoura um; os estourados somem e os outros continuam');
 navigator.getGamepads = () => [];
-check(ate(() => G.bonus.done, 60 * 30) && !G.bonus.on && G.bonus.popped === G.BON.n, 'sem comando ela estoura os balões que faltam sozinha e o bônus termina');
+check(G.bonus.got > 0 && G.bonus.got < G.bonus.notes.length, 'as notas são só bônus: terminar não exige pegar todas (' + G.bonus.got + '/' + G.bonus.notes.length + ')');
+check(ate(() => G.bonus.done, 60 * 30) && !G.bonus.on && G.bonus.popped === G.BON.n && G.bonus.bursts === G.BON.n, 'sem comando ela dá as cortadas que faltam sozinha, todos os balões estouram e o bônus termina');
+check(!G.musica.on && !G.bonus.balls.some(q => q.m.visible), 'a trilha para no fim da fase');
 step(3); P.invul = M.invul = 0; step(2);
 check(P.o.g.visible && M.o.g.visible && !G.bonus.char.g.visible && Math.abs(G.camera.position.x) < 80, 'Papai e Mamãe voltam à cena e a câmera volta ao mundo principal');
 check(G.cur === 5 && G.state === 'play' && ate(() => G.blocks[5].active, 5), 'o bônus não perde nem avança nenhuma letra e libera o último bloco');
@@ -358,6 +386,10 @@ check(G.state === 'reveal' && G.cur === 5, 'atalho de emergência não vale na r
 
 step(60); key('keydown', 'KeyR');
 check(G.state === 'countdown', 'R reinicia o jogo depois da revelação (sem pedir o código de novo)');
+step(2);
+check(Math.abs(G.camera.position.x) < 8 && G.camera.position.z > -6 && G.camera.position.z < 25, 'depois do R a câmera volta ao começo do jogo, atrás dos jogadores (z ' + G.camera.position.z.toFixed(1) + ')');
+const faixaR = G.scene.children.find(o => o.userData && o.userData.placaInicio);
+check(G.camera.position.y < 10 && (!faixaR.visible || faixaR.material.opacity < 0.1 || G.camera.position.z > 0), 'depois do R a câmera está na altura normal e a faixa do início não tapa a tela');
 step(200);
 check(G.state === 'play' && G.cur === 0, 'o jogo reiniciado volta a jogar');
 check(!G.pistas.done && !G.pistas.on && !G.pistas.pending && !G.bonus.done && !G.bonus.on && !G.bonus.pending, 'ao reiniciar, as pistas e o bônus voltam ao começo');
@@ -400,7 +432,7 @@ check(ate(() => { minYE = Math.min(minYE, G.bonus.s.y); return G.bonus.ph === 'w
 const tRun = (frames - fbE) / 60;
 check(tRun >= 45 && tRun <= 62, 'ensaio: o percurso dura de 45 a 60 s mesmo sem ninguém mexer (' + tRun.toFixed(1) + ' s, ' + G.bonus.bumps + ' batidas, ' + G.bonus.jumps + ' pulos)');
 check(minYE >= 0, 'ensaio: sem buracos (a Sofia nunca passa do chão)');
-check(ate(() => G.bonus.done, 60 * 40) && G.bonus.popped === G.BON.n, 'ensaio: ela estoura os balões sozinha e o bônus termina (' + ((frames - fbE) / 60).toFixed(1) + ' s no total)');
+check(ate(() => G.bonus.done, 60 * 40) && G.bonus.bursts === G.BON.n && !G.musica.on, 'ensaio: ela estoura os balões sozinha, a música para e o bônus termina (' + ((frames - fbE) / 60).toFixed(1) + ' s no total)');
 check(ate(() => G.blocks[5].active, 5), 'ensaio: terminado o bônus o último bloco fica ativo');
 
 // chaves das novidades: com cada uma desligada o jogo volta ao fluxo anterior
@@ -425,7 +457,7 @@ const semNada = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false
 check(!semNada.pistas && !semNada.bonus && semNada.cur === 5 && semNada.final && !semNada.naTela, 'com as duas chaves desligadas o jogo volta ao fluxo anterior (5 fases e bloco final direto)');
 check(semNada.g.lanes[0].hz.length === 0 && semNada.g.solids.length === G.solids.length - 10, 'com PISTAS_LIGADAS desligada as pistas nem são construídas');
 const tiposSofia = new Set(G.bonus.hz.map(h => h.type));
-check(['bloco', 'bola', 'piao', 'bambole'].every(t => tiposSofia.has(t)), 'obstáculos da Sofia: blocos de montar, bolas quicando, piões e bambolês');
+check(['rede', 'bola', 'disco'].every(t => tiposSofia.has(t)) && tiposSofia.size === 3, 'obstáculos da Sofia: redes baixas, bolas de vôlei quicando e discos de vinil girando');
 const soBonus = await jogoComChaves({ PISTAS_LIGADAS: false });
 check(!soBonus.pistas && soBonus.bonus && soBonus.cur === 5 && soBonus.final, 'só PISTAS_LIGADAS desligada: o bônus continua e as pistas somem');
 const soPistas = await jogoComChaves({ BONUS_LIGADO: false });
@@ -451,9 +483,34 @@ check(soPistas.g.bonus.hz.length === 0 && soPistas.g.bonus.char === null && soPi
   navigator.getGamepads = () => [];
   const tJ = n / 60;
   check(g.bonus.ph === 'walk' && tJ >= 45 && tJ <= 62, 'jogador de verdade: o percurso leva de 45 a 60 s (' + tJ.toFixed(1) + ' s, ' + g.bonus.bumps + ' batidas)');
-  check(minJ >= 0 && g.bonus.hz.length >= 25, 'jogador de verdade: sem buracos e com ' + g.bonus.hz.length + ' obstáculos (blocos, bolas, piões e bambolês)');
+  check(minJ >= 0 && g.bonus.hz.length >= 25, 'jogador de verdade: sem buracos e com ' + g.bonus.hz.length + ' obstáculos (redes, bolas e discos)');
 }
 
+// a faixa grande "Chá Revelação / Menino ou menina?" nunca fica entre a câmera e os jogadores: o jogo some com ela quando ela entra no campo de visão
+{
+  const arq = path.join(cache, 'game-placa.mjs'); await empacotar('development', arq);
+  await import(pathToFileURL(arq).href + '?v=' + (++variante));
+  const g = win.__game, passoP = n => { for (let i = 0; i < n; i++) { g.update(dt); g.frame(dt); } };
+  els.rehearsal.listeners.click(); key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
+  passoP(200);
+  const [P2, M2] = g.players, faixa = g.scene.children.find(o => o.userData && o.userData.placaInicio);
+  const op = () => faixa.visible ? faixa.material.opacity : 0;
+  check(!!faixa && g.state === 'play', 'a faixa do início existe e está marcada (placaInicio)');
+  const posicoes = [];
+  for (const [zp, zm] of [[-3, -2], [-17, -3], [-20, -5], [-14, -1], [-30, -30], [-60, -50]]) {
+    tp(P2, -0.5, zp); tp(M2, 0.5, zm); passoP(150);
+    posicoes.push({ zp, zm, y: g.camera.position.y, z: g.camera.position.z, op: op() });
+  }
+  const sob = posicoes.filter(p => p.y > 8), sem = sob.every(p => p.op < 0.1);
+  check(sob.length > 0 && sem, 'quando um jogador corre na frente do outro e a câmera sobe, a faixa some e não cobre a tela (' + posicoes.map(p => 'y=' + p.y.toFixed(1) + ' op=' + p.op.toFixed(2)).join('; ') + ')');
+  check(posicoes[0].op < 0.1 || posicoes[0].y < 8, 'no começo (juntos) a faixa não tampa a câmera');
+  check(posicoes.every(p => p.op < 0.1 || p.z - -12 > 20 || p.y < 8) , 'a faixa só aparece quando está longe do campo de visão');
+}
+
+// a trilha é gerada pelo próprio jogo: nenhum arquivo de áudio nem música de terceiros
+const codigoFonte = fs.readFileSync(path.join(root, 'src', 'main.js'), 'utf8');
+check(!/\.(mp3|ogg|wav|m4a|flac|aac)\b/i.test(codigoFonte) && !/new Audio\(|<audio|createMediaElementSource|decodeAudioData/.test(codigoFonte), 'a trilha é sintetizada (osciladores e ruído): nenhum arquivo de áudio, nenhuma música de artista');
+check(audio.osc > 200 && audio.comp >= 1, 'o áudio gerado usou osciladores e um compressor (' + audio.osc + ' osciladores no teste todo)');
 check(chamadas.length === chamadasNoLogin, 'depois do login o jogo não faz nenhuma chamada de rede');
 check(toquesStorage === 0 && escritasCookie === 0, 'nada é gravado em localStorage, sessionStorage nem cookie');
 check(!logsDoJogo.some(l => /menin|K7M/i.test(l)), 'nada do segredo nem do código vai para o console');

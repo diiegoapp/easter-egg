@@ -93,6 +93,7 @@
   #sprog b{padding:4px 16px;border-radius:999px;background:#e84393;color:#fff;font-size:clamp(13px,1.5vw,20px);box-shadow:0 3px 0 rgba(0,0,0,.2);}
   #sprog .pgs{width:min(46vw,520px);height:12px;border-radius:999px;background:rgba(255,255,255,.6);box-shadow:0 0 0 2px rgba(20,20,45,.25);overflow:hidden;}
   #sprog .pgs i{display:block;height:100%;width:0;border-radius:999px;background:#e84393;transition:width .2s linear;}
+  #sprog em{font-style:normal;padding:4px 14px;border-radius:999px;background:#2b2d6e;color:#ffe066;font-size:clamp(13px,1.5vw,20px);font-weight:700;box-shadow:0 3px 0 rgba(0,0,0,.2);white-space:nowrap;}
 
   /* ---------- lobby / contagem ---------- */
   #lobby{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;padding:16px;}
@@ -126,7 +127,7 @@
     -webkit-text-stroke:clamp(4px,.8vw,10px) #fff;paint-order:stroke fill;text-shadow:0 10px 0 rgba(0,0,0,.25);transition:font-size .8s ease;}
   #banner .bn{display:inline-block;white-space:nowrap;font-size:clamp(56px,16vw,250px);font-weight:700;line-height:1.15;color:#fff;-webkit-text-stroke:clamp(5px,.7vw,10px) var(--res,#4aa3ff);paint-order:stroke fill;text-shadow:0 8px 0 rgba(0,0,0,.22);
     max-height:0;opacity:0;overflow:hidden;transform:scale(.5);transform-origin:50% 0;transition:max-height .8s ease,opacity .6s ease .2s,transform .8s cubic-bezier(.2,1.2,.4,1);}
-  #banner .b3{display:inline-block;margin-top:12px;padding:6px 22px;border-radius:999px;background:rgba(20,20,45,.72);font-size:clamp(16px,2.2vw,28px);font-weight:600;opacity:0;transition:opacity .6s ease .5s;}
+  #banner .b3{display:block;width:max-content;max-width:92vw;margin:clamp(14px,2.6vw,38px) auto 0;padding:6px 22px;border-radius:999px;background:rgba(20,20,45,.72);font-size:clamp(16px,2.2vw,28px);font-weight:600;opacity:0;transition:opacity .6s ease .5s;}
   #banner.nome .b1{font-size:min(clamp(16px,2.2vw,30px),calc(var(--fn,999px)*.35));}
   #banner.nome .b2{font-size:min(clamp(30px,4.4vw,62px),calc(var(--fn,999px)*.6));}
   #banner.nome .bn{max-height:1.5em;opacity:1;overflow:visible;transform:scale(1);}
