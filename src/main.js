@@ -3,7 +3,8 @@ import '@fontsource/fredoka/400.css';
 import '@fontsource/fredoka/600.css';
 import '@fontsource/fredoka/700.css';
 import './style.css';
-import { decodeSexo } from '../shared/codec.js';
+import { decodeSexo, decodeNome } from '../shared/codec.js';
+import { limparNome } from '../shared/nome.js';
 
 // Garante que a fonte esteja carregada antes de desenhar texto nas texturas (blocos, placas, rótulos).
 try {
@@ -20,7 +21,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* =========================================================
    ESTADO GLOBAL E TELA DO SEGREDO (não depende do 3D)
    ========================================================= */
-let SECRET = null, REHEARSAL = false;
+let SECRET = null, NOME = '', REHEARSAL = false;
 let state = 'secret';                 // secret | lobby | countdown | play | reveal
 // build:single (offline): o sexo é digitado na hora. Build web: vem do servidor a partir do código secreto.
 const OFFLINE = import.meta.env.MODE === 'single';
@@ -498,6 +499,14 @@ function readInput(p) {
   o.hold = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11].some(b);
   return o;
 }
+/* vibração do controle (DualShock 4 no Chrome/Edge); em teclado ou controle sem suporte não faz nada */
+function rumble(p, forte, fraco, ms) {
+  if (!p.src || p.src.type !== 'pad') return;
+  const g = getPad(p.src.index), v = g && g.vibrationActuator;
+  if (!v || !v.playEffect) return;
+  try { const r = v.playEffect('dual-rumble', { duration: ms, strongMagnitude: forte, weakMagnitude: fraco }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* sem suporte */ }
+}
+function rumbleAll(forte, fraco, ms) { players.forEach(p => rumble(p, forte, fraco, ms)); }
 function sameSrc(a, b) { return a && b && a.type === b.type && (a.type === 'pad' ? a.index === b.index : a.set === b.set); }
 function assign(src) {
   if (players.some(p => sameSrc(p.src, src))) return false;
@@ -537,7 +546,7 @@ window.addEventListener('blur', () => keys.clear());
 /* =========================================================
    PARTÍCULAS (confete, fagulhas, poeira)
    ========================================================= */
-const NP = 1000;
+const NP = 3000;
 const pm = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.14), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog: false }), NP);
 pm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); pm.frustumCulled = false; scene.add(pm);
 const PA = { x: new Float32Array(NP), y: new Float32Array(NP), z: new Float32Array(NP), vx: new Float32Array(NP), vy: new Float32Array(NP), vz: new Float32Array(NP),
@@ -566,8 +575,8 @@ function confetti(x, y, z, n, spread) {
 function rainConfetti(cx, cz, n) {
   const cols = palette();
   for (let k = 0; k < n; k++)
-    emit(cx + (Math.random() - .5) * 34, 16 + Math.random() * 6, cz + (Math.random() - .5) * 30, (Math.random() - .5) * 1.5, -1 - Math.random(), (Math.random() - .5) * 1.5,
-      cols[(Math.random() * cols.length) | 0], 0.9 + Math.random() * 0.9, 7, 0.4);
+    emit(cx + (Math.random() - .5) * 30, 8 + Math.random() * 5, cz + (Math.random() - .5) * 30, (Math.random() - .5) * 1.5, -1 - Math.random(), (Math.random() - .5) * 1.5,
+      cols[(Math.random() * cols.length) | 0], 0.9 + Math.random() * 0.9, 6, 0.4);
 }
 function sparkle(x, y, z, n) {
   for (let k = 0; k < (n || 16); k++) {
@@ -622,7 +631,7 @@ function resetGame(next) {
     p.x = i ? 2 : -2; p.y = 0; p.z = -2; p.vx = p.vy = p.vz = 0; p.ground = null; p.stun = 0; p.invul = 0; p.cel = 0;
     p.safe = { x: p.x, y: 0, z: p.z }; p.px = p.x; p.pz = p.z;
   });
-  $('banner').classList.remove('on'); $('vig').style.opacity = 0;
+  $('banner').classList.remove('on'); $('banner').classList.remove('mini'); $('vig').style.opacity = 0;
   buildSlots();
   snapCamera();
   state = next;
@@ -654,6 +663,7 @@ function hitBlock(pi, bi) {
   }
 }
 function revealLetter(b) {
+  rumbleAll(0.3, 0.7, 180);
   b.revealed = true; b.active = false; b.vis = 'done';
   b.mesh.material = blockMats(TEX[b.letter], '#221a00');
   sfx.letter(b.i); sparkle(b.x, b.y, b.z, 26); shake = 3;
@@ -744,7 +754,7 @@ function updateSweepers(dt) {
       const qx = s.cx + dx * t, qz = s.cz + dz * t, ex = p.x - qx, ez = p.z - qz, d = Math.hypot(ex, ez);
       if (d < 0.7) {
         let nx = ex, nz = ez; if (d < 0.01) { nx = -dz; nz = dx; } const l = Math.hypot(nx, nz); nx /= l; nz /= l;
-        p.vx = nx * 9; p.vz = nz * 9; p.vy = 6; p.ground = null; p.stun = 0.5; p.invul = 1.0; sfx.wrong(); shake = 2.5;
+        p.vx = nx * 9; p.vz = nz * 9; p.vy = 6; p.ground = null; p.stun = 0.5; p.invul = 1.0; sfx.wrong(); shake = 2.5; rumble(p, 0.9, 0.6, 300);
         say('Ai! Pulem por cima da vassoura.', 2.2);
       }
     });
@@ -816,11 +826,17 @@ function stageLogic(dt) {
     fin.ok = fin.circles.map(c => players.some(p => p.ground && Math.hypot(p.x - c.x, p.z - c.z) < c.r && p.inp.hold));
     if (fin.ok[0] && fin.ok[1]) fin.charge = Math.min(1, fin.charge + dt / 3); else fin.charge = Math.max(0, fin.charge - dt / 1.5);
     fin.circles.forEach((c, k) => { c.mat.emissive.set(PCOL[k].color).multiplyScalar(fin.ok[k] ? 0.9 : 0.08); });
-    if (fin.charge > 0) { fin.hb -= dt; if (fin.hb <= 0) { sfx.thump(); fin.hb = 0.9 - 0.62 * fin.charge; } } else fin.hb = 0;
+    if (fin.charge > 0) { fin.hb -= dt; if (fin.hb <= 0) { sfx.thump(); rumbleAll(0.25 + 0.6 * fin.charge, 0.2, 130); fin.hb = 0.9 - 0.62 * fin.charge; } } else fin.hb = 0;
     if (fin.charge >= 1) { state = 'reveal'; rt = 0; revealed = false; fwQueue = [1.3, 1.9, 2.5, 3.1, 3.9]; }
   }
 }
 
+// nome do bebê numa linha só e sempre dentro da tela (24 letras em maiúsculas também): a fonte encolhe até caber
+function fitNome(el) {
+  el.style.fontSize = '';
+  const livre = window.innerWidth * 0.9, w = el.scrollWidth;
+  if (w > livre) el.style.fontSize = Math.max(18, Math.floor(parseFloat(getComputedStyle(el).fontSize) * livre / w)) + 'px';
+}
 function revealUpdate(dt) {
   rt += dt;
   const b = blocks[5];
@@ -835,13 +851,16 @@ function revealUpdate(dt) {
       const bn = $('banner'); bn.style.setProperty('--res', resultHex());
       bn.querySelector('.b1').textContent = SECRET === 'o' ? 'É um' : 'É uma';
       bn.querySelector('.b2').textContent = SECRET === 'o' ? 'MENINO!' : 'MENINA!';
+      const bnNome = bn.querySelector('.bn'); bnNome.textContent = NOME; fitNome(bnNome);
       bn.querySelector('.b3').textContent = 'Papai e Mamãe, vocês conseguiram!';
+      rumbleAll(1, 1, 900);
       bn.classList.add('on'); buildSlots(5);
       hemi.color.set(resultHex()).lerp(new THREE.Color(0xffffff), 0.55);
     }
   } else {
     shake *= 0.9;
-    rainConfetti(b.x, b.z, 5);
+    rainConfetti(b.x, b.z, 4);
+    if (rt > 4.5) $('banner').classList.add('mini');
     while (fwQueue.length && rt >= fwQueue[0]) {
       fwQueue.shift(); firework(b.x + (Math.random() - .5) * 26, b.y + 6 + Math.random() * 8, b.z + (Math.random() - .5) * 16);
     }
@@ -1045,7 +1064,7 @@ function stageHint() {
       if (simon.state === 'retry') return { t: 'Vamos de novo…', w: false };
       return { t: L(0) + ': acerte o bloco brilhante!', w: false };
     default:
-      return { t: fin.unlocked ? 'Cada um em um círculo: segurem B juntos até o fim!' : 'O último bloco! Os dois pulem embaixo dele ao mesmo tempo.', w: false };
+      return { t: fin.unlocked ? 'Cada um em um círculo: segurem ○ juntos até o fim!' : 'O último bloco! Os dois pulem embaixo dele ao mesmo tempo.', w: false };
   }
 }
 function ui() {
@@ -1073,7 +1092,7 @@ function ui() {
    TELA DO SEGREDO: ligações
    ========================================================= */
 function showErr(m) { $('err').textContent = m; }
-function clearFields() { ['s1', 's2', 'code'].forEach(id => { const el = $(id); if (el) el.value = ''; }); }
+function clearFields() { ['s1', 's2', 'nm', 'nm2', 'code'].forEach(id => { const el = $(id); if (el) el.value = ''; }); }
 function startGame(msgText) {
   $('secret').hidden = true; showErr('');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -1094,10 +1113,12 @@ if (OFFLINE) {
 /* --- build:single (offline): digitação manual, o sexo nunca sai da memória --- */
 function submitSecret() {
   const a = parseSecret($('s1').value), b = parseSecret($('s2').value);
+  const n1 = limparNome($('nm').value), n2 = limparNome($('nm2').value);
   clearFields();
   if (!a || !b) { showErr('Não entendi. Digite menino ou menina nos dois campos.'); $('s1').focus(); return; }
   if (a !== b) { showErr('Os dois campos não batem. Digite de novo.'); $('s1').focus(); return; }
-  SECRET = a; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
+  if (!n1 || n1 !== n2) { showErr('Confira o nome: só letras, igual nos dois campos.'); $('s1').focus(); return; }
+  SECRET = a; NOME = n1; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
   startGame('Segredo guardado. Pode devolver o notebook!');
 }
 
@@ -1122,8 +1143,10 @@ async function submitCode() {
     if (res.status >= 500) { showErr('O servidor está com problema. Tente de novo em instantes.'); return; }
     const sexo = res.ok && corpo && corpo.ok ? decodeSexo(corpo.r) : null;
     if (!sexo) { showErr('O servidor respondeu algo inesperado. Tente de novo.'); return; }
+    const nome = decodeNome(corpo.n);
+    if (nome === null) { showErr('O servidor respondeu algo inesperado. Tente de novo.'); return; }
     clearFields();
-    SECRET = sexo; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
+    SECRET = sexo; NOME = nome; REHEARSAL = false; $('keys').textContent = 'F: tela cheia';
     startGame('Código aceito. Boa sorte!');
   } finally { entrando = false; $('go').disabled = false; $('go').textContent = 'Entrar'; }
 }
@@ -1131,14 +1154,16 @@ async function submitCode() {
 if (OFFLINE) {
   $('go').addEventListener('click', submitSecret);
   $('s1').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('s2').focus(); } });
-  $('s2').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitSecret(); } });
+  $('s2').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('nm').focus(); } });
+  $('nm').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('nm2').focus(); } });
+  $('nm2').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitSecret(); } });
 } else {
   $('go').addEventListener('click', submitCode);
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitCode(); } });
 }
 $('rehearsal').addEventListener('click', () => {
   clearFields();
-  SECRET = Math.random() < 0.5 ? 'o' : 'a'; REHEARSAL = true; $('keys').textContent = 'F: tela cheia · N: pular fase (só no ensaio)';
+  SECRET = Math.random() < 0.5 ? 'o' : 'a'; NOME = 'Nome do Bebê'; REHEARSAL = true; $('keys').textContent = 'F: tela cheia · N: pular fase (só no ensaio)';
   startGame('Modo ensaio: resultado sorteado, não vale.');
 });
 setTimeout(() => $(OFFLINE ? 's1' : 'code').focus(), 50);
@@ -1170,6 +1195,7 @@ if (import.meta.env && import.meta.env.DEV) {
     get state()    { return state; },
     get cur()      { return cur; },
     get SECRET()   { return SECRET; },
+    get NOME()     { return NOME; },
     get revealed() { return revealed; },
     skip: debugSkip
   };

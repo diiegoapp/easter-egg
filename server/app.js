@@ -1,10 +1,10 @@
 // Servidor do chá revelação (Node puro, sem dependências).
-//   POST /api/segredo {sexo}   -> {codigo}   (cria um código de 6 caracteres)
-//   POST /api/entrar  {codigo} -> {ok, r}    (r = sexo ofuscado; 404 se o código não existe)
+//   POST /api/segredo {sexo,nome} -> {codigo} (cria um código de 6 caracteres)
+//   POST /api/entrar  {codigo} -> {ok, r, n} (sexo e nome ofuscados; 404 se o código não existe)
 //   GET  /api/health           -> {ok:true}
 //   GET  /segredo              -> segredo.html (celular de quem sabe o segredo)
 //   GET  /*                    -> arquivos de dist/
-// Regras: nunca logar corpo de requisição nem o sexo; nenhum endpoint lista códigos;
+// Regras: nunca logar corpo de requisição, nem o sexo, nem o nome; nenhum endpoint lista códigos;
 // o sexo só é gravado no arquivo de dados (DATA_DIR), nunca em outro lugar.
 import http from 'node:http';
 import fsp from 'node:fs/promises';
@@ -12,7 +12,8 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { encodeSexo } from '../shared/codec.js';
+import { encodeSexo, encodeNome } from '../shared/codec.js';
+import { limparNome } from '../shared/nome.js';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';         // 31 símbolos, sem 0 O 1 I L
@@ -50,7 +51,7 @@ async function abrirArmazem(dir) {
     try {
       const obj = JSON.parse(texto);
       for (const [k, v] of Object.entries((obj && obj.codigos) || {})) {
-        if (CODIGO_RE.test(k) && v && (v.s === 'o' || v.s === 'a')) codigos.set(k, { s: v.s, t: Number(v.t) || 0 });
+        if (CODIGO_RE.test(k) && v && (v.s === 'o' || v.s === 'a')) codigos.set(k, { s: v.s, n: limparNome(v.n), t: Number(v.t) || 0 });
       }
     } catch (e) {                                            // não logar e.message: o erro de JSON cita trecho do conteúdo
       await fsp.rename(arquivo, `${arquivo}.corrompido-${Date.now()}`);
@@ -77,11 +78,11 @@ async function abrirArmazem(dir) {
 
   return {
     achar: c => codigos.get(c),
-    async criar(sexo) {
+    async criar(sexo, nome) {
       if (codigos.size >= MAX_CODIGOS) { const e = new Error('cheio'); e.status = 503; throw e; }
       let codigo;
       do { codigo = gerarCodigo(); } while (codigos.has(codigo));
-      codigos.set(codigo, { s: sexo, t: Date.now() });
+      codigos.set(codigo, { s: sexo, n: nome, t: Date.now() });
       try { await salvar(); } catch (e) { codigos.delete(codigo); throw e; }
       return codigo;                                         // só devolve depois de gravado em disco
     },
@@ -207,8 +208,10 @@ export async function startServer(opts = {}) {
       const corpo = await lerCorpo(req);
       const sexo = typeof corpo.sexo === 'string' ? SEXOS.get(corpo.sexo.toLowerCase()) : undefined;
       if (!sexo) return json(res, 400, { erro: 'sexo_invalido' });
+      const nome = limparNome(corpo.nome);
+      if (!nome) return json(res, 400, { erro: 'nome_invalido' });
       criacoes.registrar(ip);
-      const codigo = await armazem.criar(sexo);
+      const codigo = await armazem.criar(sexo, nome);
       return json(res, 200, { codigo });
     }
 
@@ -221,7 +224,7 @@ export async function startServer(opts = {}) {
       if (typeof corpo.codigo !== 'string') return json(res, 400, { erro: 'codigo_invalido' });
       const reg = CODIGO_RE.test(normalizarCodigo(corpo.codigo)) ? armazem.achar(normalizarCodigo(corpo.codigo)) : undefined;
       if (!reg) { falhasEntrar.registrar(ip); return json(res, 404, { ok: false, erro: 'codigo_nao_encontrado' }); }
-      return json(res, 200, { ok: true, r: encodeSexo(reg.s, crypto.randomBytes(9)) });
+      return json(res, 200, { ok: true, r: encodeSexo(reg.s, crypto.randomBytes(9)), n: encodeNome(reg.n || '', crypto.randomBytes(4)) });
     }
 
     if (rota.startsWith('/api/')) return json(res, 404, { erro: 'nao_encontrado' });

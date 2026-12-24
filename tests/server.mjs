@@ -10,7 +10,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/app.js';
-import { decodeSexo } from '../shared/codec.js';
+import { decodeSexo, decodeNome } from '../shared/codec.js';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'easter-egg-test-'));
@@ -50,7 +50,7 @@ function req(porta, metodo, caminho, { headers = {}, corpo, json } = {}) {
     r.end();
   });
 }
-const criar = (porta, sexo, ip) => req(porta, 'POST', '/api/segredo', { json: { sexo }, headers: ip ? { 'X-Forwarded-For': ip } : {} });
+const criar = (porta, sexo, ip, nome = 'Zuleica') => req(porta, 'POST', '/api/segredo', { json: { sexo, nome }, headers: ip ? { 'X-Forwarded-For': ip } : {} });
 const entrar = (porta, codigo, ip) => req(porta, 'POST', '/api/entrar', { json: { codigo }, headers: ip ? { 'X-Forwarded-For': ip } : {} });
 
 let app = await startServer({ port: 0, dataDir, distDir });
@@ -77,6 +77,11 @@ check(r.status === 200 && codO && codO !== codA, 'aceita MENINO em maiúsculas e
 
 r = await entrar(P, codA);
 check(r.status === 200 && r.json.ok === true && decodeSexo(r.json.r) === 'a', 'entrar com o código devolve ok e r decodificável (menina)');
+check(decodeNome(r.json.n) === 'Zuleica' && !r.texto.includes('Zuleica'), 'o nome volta ofuscado e decodificável');
+for (const ruim of ['', 'A', 'R2D2', '<b>x</b>', 'x'.repeat(30), 42]) {
+  const x = await criar(P, 'menina', '10.9.0.1', ruim);
+  check(x.status === 400, 'nome inválido é recusado: ' + JSON.stringify(ruim).slice(0, 20));
+}
 const r1 = r.json.r;
 r = await entrar(P, codO);
 check(r.status === 200 && decodeSexo(r.json.r) === 'o', 'entrar com o outro código devolve menino');

@@ -42,3 +42,23 @@ export function decodeSexo(r) {
   const s = String.fromCharCode(claro[2]);
   return s === 'o' || s === 'a' ? s : null;
 }
+
+// O nome do bebê entrega o sexo, então viaja ofuscado do mesmo jeito. Tamanho sempre igual
+// (4 de nonce + 2 de marca + 96 de nome) para o comprimento da resposta não dar pista.
+const NOME_BYTES = 96;
+export function encodeNome(nome, rnd) {
+  const dados = new TextEncoder().encode(String(nome));
+  if (dados.length > NOME_BYTES) throw new Error('nome longo demais');
+  const nonce = Array.from(rnd.slice(0, 4)), k = chave(nonce);
+  const claro = [...MAGIC, ...dados, ...new Array(NOME_BYTES - dados.length).fill(0)];
+  return paraB64([...nonce, ...claro.map(b => b ^ k())]);
+}
+
+// Devolve o nome ('' se não houver) ou null (resposta fora do formato).
+export function decodeNome(n) {
+  if (typeof n !== 'string' || !/^[A-Za-z0-9_-]{136}$/.test(n)) return null;
+  const bytes = Array.from(atob(n.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const k = chave(bytes.slice(0, 4)), claro = bytes.slice(4).map(b => b ^ k());
+  if (claro[0] !== MAGIC[0] || claro[1] !== MAGIC[1]) return null;
+  return new TextDecoder().decode(new Uint8Array(claro.slice(2).filter(b => b !== 0)));
+}

@@ -24,6 +24,9 @@
   .ok{background:#2e9e5b;}
   .ghost{background:transparent;border:2px solid #4a4a78;color:#c9c9e6;font-weight:600;}
   .escolha{font-weight:800;color:#fff;}
+  input{display:block;width:100%;font:inherit;font-size:26px;font-weight:700;padding:16px;border-radius:16px;border:2px solid #4a4a78;background:#1d1d33;color:#fff;margin:0 0 14px;text-align:center;}
+  input:focus-visible{outline:4px solid #ffd23f;outline-offset:3px;}
+  .nomao{display:block;font-size:40px;font-weight:800;color:#fff;text-align:center;margin:6px 0 4px;white-space:nowrap;overflow-wrap:anywhere;}
   .codigo{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;font-size:clamp(36px,13vw,64px);
     letter-spacing:.14em;text-align:center;background:#1d1d33;border:2px solid #4a4a78;border-radius:20px;padding:22px 8px 22px 22px;
     margin:0 0 18px;user-select:all;-webkit-user-select:all;color:#fff;word-break:keep-all;}
@@ -43,9 +46,18 @@
     <button type="button" id="bMenina" class="girl">MENINA</button>
   </section>
 
+  <section id="passoNome" hidden>
+    <h1>Nome do bebê</h1>
+    <p>Digite exatamente como deve aparecer na revelação.</p>
+    <input id="nome" type="text" maxlength="24" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <div id="erroNome" role="alert" style="color:#ff8a80;min-height:24px;margin:0 0 10px"></div>
+    <button type="button" id="bNome" class="ok">Continuar</button>
+    <button type="button" id="bVoltarNome" class="ghost">Voltar</button>
+  </section>
+
   <section id="passoConfirmar" hidden>
     <h1>Confirma?</h1>
-    <p>Você escolheu <span id="textoEscolha" class="escolha"></span>. Confirma?</p>
+    <p>Você escolheu <span id="textoEscolha" class="escolha"></span>, com o nome:<span id="textoNome" class="nomao"></span>Confira a grafia, letra por letra.</p>
     <div id="erro" role="alert"></div>
     <button type="button" id="bConfirmar" class="ok">Sim, confirmo</button>
     <button type="button" id="bVoltar" class="ghost">Voltar</button>
@@ -56,7 +68,7 @@
     <div id="codigo" class="codigo" aria-live="polite"></div>
     <div id="copiado" role="status"></div>
     <button type="button" id="bCopiar" class="ok">Copiar código</button>
-    <div class="aviso"><strong>Envie só o código.</strong> Não escreva nada sobre menino ou menina na mensagem. O código sozinho não mostra o resultado, e ele fica guardado com segurança no servidor.</div>
+    <div class="aviso"><strong>Envie só o código.</strong> Não escreva o nome nem menino ou menina na mensagem. O código sozinho não mostra o resultado, e ele fica guardado com segurança no servidor.</div>
     <p style="font-size:15px">Esta tela não mostra mais a sua escolha. Se precisar de outro código, recarregue a página.</p>
   </section>
 
@@ -66,40 +78,62 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var escolha = null;                 // 'menino' | 'menina': só existe na memória, até gerar o código
+  var nomeBebe = '';                  // idem
   var codigoAtual = '';
   var enviando = false;
 
   function mostrar(id) {
-    ['passoEscolher', 'passoConfirmar', 'passoCodigo'].forEach(function (p) { $(p).hidden = (p !== id); });
+    ['passoEscolher', 'passoNome', 'passoConfirmar', 'passoCodigo'].forEach(function (p) { $(p).hidden = (p !== id); });
     window.scrollTo(0, 0);
   }
   function escolher(valor) {
     escolha = valor;
     $('textoEscolha').textContent = valor.toUpperCase();
-    $('erro').textContent = '';
-    mostrar('passoConfirmar');
+    $('erro').textContent = ''; $('erroNome').textContent = '';
+    mostrar('passoNome');
+    $('nome').focus();
   }
+  function limparTela() { nomeBebe = ''; $('nome').value = ''; $('textoNome').textContent = ''; $('textoNome').style.fontSize = ''; }
+  // o nome tem de caber numa linha (para conferir letra por letra): a fonte encolhe até caber na largura da tela
+  function ajustarNome() {
+    var el = $('textoNome'); el.style.fontSize = ''; el.style.whiteSpace = 'nowrap';
+    var livre = el.clientWidth, f = parseFloat(getComputedStyle(el).fontSize);
+    if (livre > 0 && el.scrollWidth > livre) el.style.fontSize = Math.max(14, Math.floor(f * livre / el.scrollWidth * 0.97)) + 'px';
+    if (el.scrollWidth > livre + 1) el.style.whiteSpace = 'normal';   // último recurso (nome em maiúsculas muito largas)
+  }
+  function continuarNome() {
+    var n = $('nome').value.replace(/\s+/g, ' ').trim();
+    if (n.normalize) n = n.normalize('NFC');
+    if (n.length < 2 || !/^\p{L}[\p{L} '\u2019-]*$/u.test(n)) { $('erroNome').textContent = 'Digite um nome com pelo menos 2 letras (sem números ou símbolos).'; return; }
+    nomeBebe = n; $('textoNome').textContent = n; $('erroNome').textContent = '';
+    mostrar('passoConfirmar'); ajustarNome();
+  }
+  $('bNome').addEventListener('click', continuarNome);
+  $('nome').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); continuarNome(); } });
+  $('bVoltarNome').addEventListener('click', function () {
+    escolha = null; $('textoEscolha').textContent = ''; limparTela(); mostrar('passoEscolher');
+  });
   $('bMenino').addEventListener('click', function () { escolher('menino'); });
   $('bMenina').addEventListener('click', function () { escolher('menina'); });
   $('bVoltar').addEventListener('click', function () {
-    escolha = null; $('textoEscolha').textContent = ''; $('erro').textContent = ''; mostrar('passoEscolher');
+    $('erro').textContent = ''; mostrar('passoNome');
   });
 
   $('bConfirmar').addEventListener('click', function () {
-    if (enviando || !escolha) return;
+    if (enviando || !escolha || !nomeBebe) return;
     enviando = true; $('bConfirmar').disabled = true; $('bVoltar').disabled = true; $('erro').textContent = '';
     var ctl = new AbortController();
     var tempo = setTimeout(function () { ctl.abort(); }, 12000);
     fetch('/api/segredo', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-      body: JSON.stringify({ sexo: escolha }), signal: ctl.signal
+      body: JSON.stringify({ sexo: escolha, nome: nomeBebe }), signal: ctl.signal
     }).then(function (r) {
       if (r.status === 429) throw new Error('limite');
       if (!r.ok) throw new Error('servidor');
       return r.json();
     }).then(function (j) {
       if (!j || typeof j.codigo !== 'string') throw new Error('servidor');
-      escolha = null; $('textoEscolha').textContent = '';         // a escolha some da tela e da memória
+      escolha = null; $('textoEscolha').textContent = ''; limparTela();   // escolha e nome somem da tela e da memória
       codigoAtual = j.codigo;
       $('codigo').textContent = j.codigo.slice(0, 3) + '\u2009' + j.codigo.slice(3);
       mostrar('passoCodigo');

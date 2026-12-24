@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { encodeSexo } from '../shared/codec.js';
+import { encodeSexo, encodeNome } from '../shared/codec.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cache = path.join(root, 'node_modules', '.cache', 'sim');
@@ -67,7 +67,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (modoRede === 'lixo') return resp(200, { ok: true, r: 'isto-nao-e-valido' });
   const c = init.body ? JSON.parse(init.body).codigo : '';
   if (c !== CODIGO) return resp(404, { ok: false });
-  return resp(200, { ok: true, r: encodeSexo('a', Array.from({ length: 9 }, () => (Math.random() * 256) | 0)) });
+  const rnd = q => Array.from({ length: q }, () => (Math.random() * 256) | 0);
+  return resp(200, { ok: true, r: encodeSexo('a', rnd(9)), n: encodeNome('Maria José', rnd(4)) });
 };
 
 globalThis.window = win;
@@ -115,6 +116,7 @@ await Promise.all([els.go.listeners.click(), els.go.listeners.click()]);   // du
 check(G.state === 'lobby' && G.SECRET === 'a', 'código certo (minúsculas, espaço e hífen) leva ao lobby com o sexo decodificado');
 check(chamadas.length === antes + 1 && chamadas[antes].url === '/api/entrar' && chamadas[antes].body.codigo === CODIGO, 'chama /api/entrar uma vez só, com o código normalizado');
 check(els.code.value === '', 'campo do código é apagado depois da validação');
+check(G.NOME === 'Maria José', 'o nome do bebê chega decodificado, com acento');
 const chamadasNoLogin = chamadas.length; modoRede = 'rede';                  // dali em diante a rede "cai": o jogo não pode depender dela
 key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
 step(200);
@@ -231,9 +233,11 @@ const G2 = win.__game;
 check(G2 !== G && G2.state === 'secret' && els.byCode && els.byCode.removed === true && !els.manual.removed, 'build:single: tela de digitação manual (o campo de código sai do DOM)');
 els.s1.value = 'menino'; els.s2.value = 'menina'; await els.go.listeners.click();
 check(G2.state === 'secret' && /não batem/.test(els.err.textContent), 'build:single: campos diferentes são recusados');
-els.s1.value = 'Menino'; els.s2.value = ' menino '; await els.go.listeners.click();
+els.s1.value = 'menino'; els.s2.value = 'menino'; els.nm.value = 'Theo'; els.nm2.value = 'Teo'; await els.go.listeners.click();
+check(G2.state === 'secret' && /nome/i.test(els.err.textContent), 'build:single: nomes diferentes são recusados');
+els.s1.value = 'Menino'; els.s2.value = ' menino '; els.nm.value = els.nm2.value = 'Theo'; await els.go.listeners.click();
 check(G2.state === 'lobby' && G2.SECRET === 'o', 'build:single: digitação manual guarda o segredo e leva ao lobby');
-check(els.s1.value === '' && els.s2.value === '', 'build:single: campos apagados logo após a leitura');
+check(els.s1.value === '' && els.s2.value === '' && els.nm.value === '' && G2.NOME === 'Theo', 'build:single: campos apagados logo após a leitura e nome guardado');
 check(chamadas.length === chamadasNoLogin, 'build:single: não usa a rede');
 
 out_(falhas ? `\n${falhas} verificação(ões) falharam.` : '\nTudo certo.');
