@@ -5,6 +5,7 @@ import '@fontsource/fredoka/700.css';
 import './style.css';
 import { decodeSexo, decodeNome } from '../shared/codec.js';
 import { limparNome } from '../shared/nome.js';
+import { BufferGeometryUtils } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Garante que a fonte esteja carregada antes de desenhar texto nas texturas (blocos, placas, rótulos).
 try {
@@ -52,6 +53,9 @@ const PCOL = [
 const BOY = ['#4aa3ff', '#8cc8ff', '#ffffff', '#ffe066', '#2f6fed', '#a5d8ff'];
 const GIRL = ['#ff7eb6', '#ffb3d4', '#ffffff', '#ffe066', '#e84393', '#ffd6e8'];
 const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
+// Novidades: cada uma tem uma chave. Trocando para false o jogo volta à versão anterior, sem mexer em mais nada.
+const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
+const BONUS_LIGADO = true;     // fase bônus da irmã mais velha, depois da memória e antes do bloco final
 const KB = {
   wasd:   { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', jump: 'Space', hold: 'KeyE', label: 'TECLADO 1 (WASD)' },
   arrows: { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', jump: 'Enter', hold: 'ShiftRight', label: 'TECLADO 2 (SETAS)' }
@@ -137,7 +141,7 @@ function makeBoard(title, sub, w, h) {
   g.font = '700 58px Fredoka, system-ui, sans-serif'; g.fillText(title, c.width / 2, c.height * 0.38);
   g.font = '600 38px Fredoka, system-ui, sans-serif'; g.fillStyle = '#6a5f8a'; g.fillText(sub, c.width / 2, c.height * 0.72);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, fog: false }));
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, fog: false, transparent: true, alphaTest: 0.1 }));   // cantos arredondados transparentes (antes saíam pretos)
 }
 
 /* =========================================================
@@ -150,7 +154,9 @@ const THEME = {
   peach: { top: '#ffd1a8', side: '#d9ad86' },
   gold:  { top: '#ffd36e', side: '#e39b55' },
   lav:   { top: '#c4b0ff', side: '#8f7fc9' },
-  gate:  { top: '#ffb454', side: '#ff9f2e' }
+  gate:  { top: '#ffb454', side: '#ff9f2e' },
+  tech:  { top: '#22345c', side: '#10182e' },     // pista do Papai (tecnologia)
+  admin: { top: '#fff2d6', side: '#cdb28a' }      // pista da Mamãe (administração)
 };
 function addSolid(o) {
   const t = o.t || 1, th = THEME[o.theme || 'grass'], top = o.top || 0;
@@ -410,7 +416,7 @@ function buildChar(c, mama) {
 const players = [0, 1].map(i => {
   const p = {
     i, src: null, x: i ? 2 : -2, y: 0, z: -2, vx: 0, vy: 0, vz: 0, px: 0, pz: 0,
-    ground: null, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, pj: false, ph: false, emoteCd: 0, cel: 0,
+    ground: null, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, flat: 0, pj: false, ph: false, emoteCd: 0, cel: 0,
     safe: { x: i ? 2 : -2, y: 0, z: -2 }, padPrev: -1, anim: 0, face: 0,
     inp: { ax: 0, ay: 0, jump: false, hold: false }
   };
@@ -467,7 +473,8 @@ const sfx = {
   boing: () => tone(200, .3, 'sine', .1, 700),
   pip: () => { tone(880, .06, 'square', .04); tone(1320, .1, 'square', .04, null, .06); },
   open: () => { tone(220, .5, 'sawtooth', .05, 440); tone(330, .5, 'square', .04, 660, .2); },
-  boom: () => { noise(.7, .22); tone(70, .6, 'sine', .3, 30); }
+  boom: () => { noise(.7, .22); tone(70, .6, 'sine', .3, 30); },
+  pop: () => { noise(.12, .2); tone(520, .09, 'square', .05, 1300); }
 };
 
 /* =========================================================
@@ -606,8 +613,9 @@ function dust(p) {
     emit(p.x, p.y + 0.1, p.z, Math.cos(a) * 1.4, 0.8 + Math.random(), Math.sin(a) * 1.4, '#ffffff', 0.5, 0.5, 2);
   }
 }
+const fadeCams = [];                      // posições das câmeras ativas (1 no jogo normal, 2 ou 3 na tela dividida)
 function updateParticles(dt) {
-  const cp = camera.position, perto2 = CONF_LONGE * CONF_LONGE;
+  const perto2 = CONF_LONGE * CONF_LONGE, cams = fadeCams.length ? fadeCams : [camera.position];
   for (let i = 0; i < NP; i++) {
     if (PA.life[i] <= 0) { if (PA.vis[i]) { PA.vis[i] = 0; dummy.scale.set(0, 0, 0); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); } continue; }
     PA.life[i] -= dt;
@@ -616,7 +624,8 @@ function updateParticles(dt) {
     PA.x[i] += PA.vx[i] * dt; PA.y[i] += PA.vy[i] * dt; PA.z[i] += PA.vz[i] * dt;
     PA.rx[i] += PA.wx[i] * dt; PA.ry[i] += PA.wy[i] * dt; PA.rz[i] += PA.wz[i] * dt;
     let sc = PA.size[i] * Math.min(1, PA.life[i] / 0.35);
-    const dx = PA.x[i] - cp.x, dy = PA.y[i] - cp.y, dz = PA.z[i] - cp.z, d2 = dx * dx + dy * dy + dz * dz;
+    let d2 = Infinity;
+    for (const cp of cams) { const dx = PA.x[i] - cp.x, dy = PA.y[i] - cp.y, dz = PA.z[i] - cp.z, q = dx * dx + dy * dy + dz * dz; if (q < d2) d2 = q; }
     if (d2 < perto2) { const u = Math.max(0, (Math.sqrt(d2) - CONF_PERTO) / (CONF_LONGE - CONF_PERTO)); sc *= u * u * (3 - 2 * u); }   // some perto da lente
     dummy.position.set(PA.x[i], PA.y[i], PA.z[i]); dummy.rotation.set(PA.rx[i], PA.ry[i], PA.rz[i]); dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix);
@@ -639,8 +648,9 @@ function resetGame(next) {
   fin.unlocked = false; fin.charge = 0; fin.bonk = [-1e9, -1e9]; fin.hb = 0; fin.circles.forEach(c => { c.mesh.visible = c.rim.visible = false; });
   pads.forEach(p => { p.glow = 0; });
   PA.life.fill(0); hemi.color.set(0xffffff);
+  novidadesReset();
   players.forEach((p, i) => {
-    p.x = i ? 2 : -2; p.y = 0; p.z = -2; p.vx = p.vy = p.vz = 0; p.ground = null; p.stun = 0; p.invul = 0; p.cel = 0;
+    p.x = i ? 2 : -2; p.y = 0; p.z = -2; p.vx = p.vy = p.vz = 0; p.ground = null; p.stun = 0; p.invul = 0; p.flat = 0; p.cel = 0;
     p.safe = { x: p.x, y: 0, z: p.z }; p.px = p.x; p.pz = p.z;
   });
   $('banner').classList.remove('on'); $('banner').classList.remove('mini'); $('vig').style.opacity = 0;
@@ -680,6 +690,8 @@ function revealLetter(b) {
   b.mesh.material = blockMats(TEX[b.letter], '#221a00');
   sfx.letter(b.i); sparkle(b.x, b.y, b.z, 26); shake = 3;
   cur++; say('', 0); buildSlots(b.i);
+  if (PISTAS_LIGADAS && b.i === 1 && !pistas.done) { pistas.pending = true; pistas.t = 2.6; }   // letra E: vêm as pistas em tela dividida
+  if (BONUS_LIGADO && b.i === 4 && !bonus.done) { bonus.pending = true; bonus.t = 2.4; }          // última letra: vem a fase da irmã mais velha
 }
 
 /* ---- movimento do jogador ---- */
@@ -711,7 +723,7 @@ function resolveY(p, i) {
 function stepPlayer(p, i, dt) {
   const inp = readInput(p), jp = inp.jump && !p.pj, hp = inp.hold && !p.ph;
   p.pj = inp.jump; p.ph = inp.hold; p.inp = inp; p.px = p.x; p.pz = p.z;
-  const frozen = state === 'reveal' || state === 'secret';
+  const frozen = state === 'reveal' || state === 'secret' || controlesParados();
   let mx = frozen ? 0 : inp.ax, mz = frozen ? 0 : inp.ay;
   const stunned = p.stun > 0;
   if (stunned) { p.stun -= dt; mx = mz = 0; }
@@ -830,8 +842,9 @@ function stageLogic(dt) {
   updateSweepers(dt);
   updateSimon(dt);
   /* blocos ativos */
-  const cond = [stage1.open, true, true, true, simon.state === 'done', true];
-  blocks.forEach(b => { b.active = !b.revealed && b.i === cur && cond[b.i] && state === 'play'; });
+  const cond = [stage1.open, true, true, true, simon.state === 'done', !BONUS_LIGADO || bonus.done];
+  const livre = !pistas.on && !bonus.on;        // durante as pistas e o bônus nenhum bloco do mundo fica ativo
+  blocks.forEach(b => { b.active = livre && !b.revealed && b.i === cur && cond[b.i] && state === 'play'; });
   /* final */
   const b5 = blocks[5];
   if (fin.unlocked && state === 'play') {
@@ -899,8 +912,8 @@ function update(dt) {
   }
   updateMovers(dt);
   players.forEach((p, i) => stepPlayer(p, i, dt));
-  leash();
-  if (state === 'play') { playT += dt; stageLogic(dt); }
+  if (!pistas.on) leash();            // nas pistas cada um corre sozinho, longe do outro
+  if (state === 'play') { playT += dt; stageLogic(dt); pistasUpdate(dt); bonusUpdate(dt); }
   else {
     plates.forEach(pl => { pl.pressed = false; });
     updateSweepers(dt); updateSimon(dt);
@@ -909,6 +922,7 @@ function update(dt) {
   }
   if (goT > 0) goT -= dt;
   if (msg.t > 0) msg.t -= dt;
+  if (avisoT > 0) { avisoT -= dt; if (avisoT <= 0) $('aviso').classList.remove('on'); }
   flash *= Math.exp(-4 * dt);
   if (state !== 'reveal') shake *= Math.exp(-6 * dt);
 }
@@ -918,11 +932,14 @@ function update(dt) {
 let skipHold = 0, skipLock = false;
 function emergencySkip(dt) {
   if (!(keys.has('ShiftLeft') && keys.has('KeyN'))) { skipHold = 0; skipLock = false; return; }
-  if (REHEARSAL || skipLock || state !== 'play' || cur > 4) { skipHold = 0; return; }
+  const novidade = pistas.pending || pistas.on || bonus.pending || bonus.on;   // as pistas e o bônus também podem ser puladas
+  if (REHEARSAL || skipLock || state !== 'play' || (cur > 4 && !novidade)) { skipHold = 0; return; }
   skipHold += dt;
   if (skipHold >= 2) { skipHold = 0; skipLock = true; debugSkip(); }   // só repete depois de soltar as teclas
 }
 function debugSkip() {           // pula a fase atual (ensaio: tecla N; jogo real: atalho de emergência)
+  if (pistas.pending || pistas.on) { pistasSkip(); return; }
+  if (bonus.pending || bonus.on) { bonusSkip(); return; }
   if (cur > 4) return;
   const b = blocks[cur];
   { stage1.open = true; stage1.anim = 1; world.gate.off = true; world.gate.y = -2.5; world.gate.top = -0.5; world.gate.mesh.position.y = -2.5; }
@@ -930,6 +947,516 @@ function debugSkip() {           // pula a fase atual (ensaio: tecla N; jogo rea
   revealLetter(b);
   const z = ZS[cur + 1] !== undefined ? ZS[cur + 1] : ZS[6];
   players.forEach((p, i) => { p.x = i ? 2 : -2; p.z = z; p.y = 0.5; p.vy = 0; p.vx = p.vz = 0; p.px = p.x; p.pz = p.z; p.safe = { x: p.x, y: 0, z }; });
+}
+
+/* =========================================================
+   NOVIDADES (24/12): pistas em tela dividida e fase bônus da irmã mais velha
+   Cada uma tem a sua chave no topo do arquivo (PISTAS_LIGADAS, BONUS_LIGADO).
+   ========================================================= */
+let avisoT = 0;
+function aviso(text, secs) { const a = $('aviso'); a.textContent = text; a.classList.remove('on'); void a.offsetWidth; a.classList.add('on'); avisoT = secs; }
+const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const art = j => (j ? 'a ' : 'o ') + NAMES[j];                       // "o Papai" / "a Mamãe"
+const V_UP = new THREE.Vector3(0, 1, 0), bV1 = new THREE.Vector3(), bV2 = new THREE.Vector3(), bV3 = new THREE.Vector3();
+const ledMats = {};
+const led = c => ledMats[c] || (ledMats[c] = new THREE.MeshBasicMaterial({ color: new THREE.Color(c) }));
+function pbox(parent, w, h, d, color, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'string' ? lam(color) : color);
+  m.position.set(x, y, z); m.castShadow = true; (parent || scene).add(m); return m;
+}
+function mesh3(geo, color, x, y, z, parent) {
+  const m = new THREE.Mesh(geo, typeof color === 'string' ? lam(color) : color);
+  m.position.set(x, y, z); m.castShadow = true; if (parent) parent.add(m); return m;
+}
+
+/* ---------- 1) PISTAS EM TELA DIVIDIDA ----------
+   Papai (tecnologia) à esquerda e Mamãe (administração) à direita, cada um com câmera e pista próprias, longe do mundo
+   principal (x = ±150). Sem game over: o tombo só atrasa e quem cai volta ao último ponto de retorno. Quem chega primeiro
+   segura ○ no círculo para deixar os obstáculos do outro mais lentos. Quando os dois chegam, as telas se juntam. */
+const LANE = { n: 6, sec: 40, z0: -8, w: 8, finZ: -262, x0: [-150, 150] };
+LANE.zEnd = LANE.z0 - LANE.n * LANE.sec;                       // -248: fim da pista; a plataforma de chegada vem depois
+const lanes = [0, 1].map(i => ({ i, x0: LANE.x0[i], hz: [], clock: 0, slow: 1, cp: 0, cps: [], arrived: false, helping: false, prog: 0 }));
+// ph: off | enter (as telas se abrem) | run (valendo) | merge (as telas se juntam). k = fatia da tela que mostra o mundo normal (1 = tudo).
+const pistas = { pending: false, on: false, done: false, ph: 'off', t: 0, k: 1, wait: 0 };
+const camL = new THREE.PerspectiveCamera(50, 1, 0.1, 500), camR = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+const laneCams = [camL, camR], lcP = [new THREE.Vector3(), new THREE.Vector3()], lcL = [new THREE.Vector3(), new THREE.Vector3()];
+const canHit = p => pistas.ph === 'run' && p.invul <= 0 && p.stun <= 0;
+function controlesParados() { return (pistas.on && pistas.ph === 'enter') || bonus.on; }
+
+function laneHurt(p, nx, nz, heavy) {
+  let l = Math.hypot(nx, nz); if (l < 0.01) { nx = 0; nz = 1; l = 1; }
+  nx /= l; nz /= l; if (nz < 0.3) nz = 0.3;                     // o tombo sempre empurra um pouco para trás
+  const v = heavy ? 5 : 8;
+  p.vx = nx * v; p.vz = nz * v; p.vy = heavy ? 3 : 6; p.ground = null; p.stun = heavy ? 1.0 : 0.55; p.invul = heavy ? 1.9 : 1.2;
+  if (heavy) p.flat = 1.0;
+  sfx.wrong(); shake = Math.max(shake, heavy ? 3.5 : 2.2); rumble(p, heavy ? 1 : 0.8, 0.6, heavy ? 450 : 280);
+  say(NAMES[p.i] + ' levou um tombo! Sem problema, é só continuar.', 2.2);
+}
+
+function laneTex(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  if (kind === 0) {                                              // circuito
+    g.fillStyle = '#22345c'; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = 'rgba(80,210,255,.7)'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
+    g.lineWidth = 2; g.beginPath(); g.moveTo(64, 2); g.lineTo(64, 40); g.lineTo(90, 64); g.lineTo(126, 64); g.moveTo(2, 64); g.lineTo(38, 64); g.lineTo(64, 90); g.lineTo(64, 126); g.stroke();
+    g.fillStyle = 'rgba(80,210,255,.9)'; [[64, 40], [90, 64], [38, 64], [64, 90]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); });
+  } else {                                                       // folha de caderno
+    g.fillStyle = '#fff4dc'; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = 'rgba(90,140,220,.55)'; g.lineWidth = 2; for (let y = 16; y < 128; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
+    g.strokeStyle = 'rgba(230,90,90,.6)'; g.lineWidth = 3; g.beginPath(); g.moveTo(22, 0); g.lineTo(22, 128); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
+}
+let BSOD_TEX = null, CLOCK_TEX = null;
+function bsodTex() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192;
+  const g = c.getContext('2d'); g.fillStyle = '#0b57d0'; g.fillRect(0, 0, 256, 192);
+  g.fillStyle = '#ffffff'; g.font = '700 84px Fredoka, system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(':(', 24, 66);
+  g.font = '600 22px Fredoka, system-ui, sans-serif'; g.fillText('Deu tela azul!', 26, 128); g.fillRect(26, 150, 150, 8);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function clockTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#fff8e8'; g.beginPath(); g.arc(128, 128, 124, 0, 7); g.fill();
+  g.strokeStyle = '#d63a3a'; g.lineWidth = 12; g.stroke();
+  g.strokeStyle = '#2b2540'; g.lineWidth = 6;
+  for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; g.beginPath(); g.moveTo(128 + Math.sin(a) * 100, 128 - Math.cos(a) * 100); g.lineTo(128 + Math.sin(a) * 116, 128 - Math.cos(a) * 116); g.stroke(); }
+  g.fillStyle = '#2b2540'; g.font = '700 30px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PRAZO', 128, 176);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+
+/* chão, muretas, arcos de ponto de retorno, chegada e decoração de cada pista */
+function laneFloors(L) {
+  const th = L.i ? 'admin' : 'tech', zc = (LANE.z0 + LANE.zEnd) / 2;
+  for (const [z, d, w] of [[0, 16, 12], [zc, LANE.n * LANE.sec, LANE.w], [LANE.finZ, 28, 16]]) {
+    const s = addSolid({ x: L.x0, z, w, d, t: 1.2, theme: th });
+    const tex = laneTex(L.i); tex.repeat.set(w / 4, d / 4);
+    s.mesh.material[2] = new THREE.MeshLambertMaterial({ map: tex });
+  }
+  [-1, 1].forEach(sg => { const r = addSolid({ x: L.x0 + sg * (LANE.w / 2 + 0.25), z: zc, w: 0.5, d: LANE.n * LANE.sec, top: 1.0, t: 1.0, theme: th }); r.mesh.material = lam(L.i ? '#d9534f' : '#2ec4ff'); });
+}
+function laneDecor(L) {
+  const n0 = scene.children.length;
+  const x0 = L.x0, c = L.i ? '#d9534f' : '#2ec4ff', tema = L.i ? ['Pista da Administração', 'Carimbos, papéis e prazos'] : ['Pista da Tecnologia', 'Bugs, cabos e telas azuis'];
+  for (let s = 1; s < LANE.n; s++) {                                   // arcos de ponto de retorno
+    const z = LANE.z0 - s * LANE.sec;
+    [-1, 1].forEach(sg => pbox(null, 0.35, 4.4, 0.35, c, x0 + sg * 4.7, 2.2, z));
+    pbox(null, 8, 0.08, 0.8, c, x0, 0.04, z);                                // faixa no chão (sem viga no alto: ela cruzava a tela da câmera)
+    [-1, 1].forEach(sg => { const bd = makeBoard('Ponto de retorno', 'Quem cair volta aqui', 2.6, 0.95); bd.position.set(x0 + sg * 5.55, 3.1, z + 0.25); scene.add(bd); });   // placas nos postes, fora da linha de visão do jogador
+  }
+  [-1, 1].forEach(sg => pbox(null, 0.3, 5.6, 0.3, '#a9855c', x0 + sg * 3.4, 2.8, -4));   // placa de largada
+  const st = makeBoard(tema[0], tema[1], 6.8, 2.2); st.position.set(x0, 4.1, -3.8); scene.add(st);
+  [-1, 1].forEach(sg => pbox(null, 0.3, 6, 0.3, '#a9855c', x0 + sg * 5.2, 3, LANE.finZ - 9));   // chegada
+  const fb = makeBoard('Chegada!', 'Segure ○ no círculo para ajudar', 7.6, 2.2); fb.position.set(x0, 5.6, LANE.finZ - 9); scene.add(fb);
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(c), emissive: new THREE.Color(c) }); mat.emissive.multiplyScalar(0.12);
+  const d = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.14, 40), mat); d.position.set(x0, 0.08, LANE.finZ); d.receiveShadow = true; scene.add(d);
+  const r = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.1, 8, 48), lam('#ffffff')); r.rotation.x = Math.PI / 2; r.position.set(x0, 0.17, LANE.finZ); scene.add(r);
+  const lab = makeLabel('Segure ○ aqui', c, 3.4, 0.85); lab.position.set(x0, 2.9, LANE.finZ); scene.add(lab);
+  const grupos = new Map();                                            // decoração fixa: uma malha por material (poucas chamadas de desenho nas duas câmeras)
+  const junta = (mat, geo) => { if (!grupos.has(mat)) grupos.set(mat, []); grupos.get(mat).push(geo); };
+  const gbox = (mat, w, h, d, x, y, z) => junta(mat, new THREE.BoxGeometry(w, h, d).translate(x, y, z));
+  for (let k = 0, z = -10; z > LANE.zEnd + 4; k++, z -= 14) [-1, 1].forEach(sg => {   // racks de servidor / arquivos de escritório ao longo da pista
+    const gx = x0 + sg * 6.5, gz = z - (sg > 0 ? 4 : 0);
+    if (L.i === 0) {
+      const hgt = 3.2 + (k % 3) * 0.5; gbox(lam('#1d2440'), 1.6, hgt, 1.6, gx, hgt / 2, gz);
+      for (let j = 0; j < 4; j++) gbox(led((k + j) % 3 ? '#3ddc97' : '#ffd23f'), 0.12, 0.12, 0.12, gx - sg * 0.82, 0.7 + j * 0.6, gz + 0.45);
+    } else {
+      gbox(lam('#8aa0b8'), 1.8, 2.6, 1.4, gx, 1.3, gz);
+      for (let j = 0; j < 3; j++) { gbox(lam('#6f8499'), 1.5, 0.7, 0.08, gx, 0.5 + j * 0.8, gz - sg * 0.72); gbox(lam('#e8d9b5'), 0.5, 0.08, 0.1, gx, 0.5 + j * 0.8, gz - sg * 0.78); }
+      gbox(lam('#fffdf5'), 1.3, 0.12, 0.9, gx + 0.1, 2.66, gz);
+    }
+  });
+  const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
+  for (let k = 0; k < 9; k++) {                                        // nuvens para a pista não ficar no vazio
+    const n = 3 + (k % 3), cx = x0 + (k % 2 ? 1 : -1) * (19 + (k * 7) % 12), cy = -3 + (k * 5) % 9, cz = 10 - k * 31;
+    for (let j = 0; j < n; j++) junta(cm, new THREE.SphereGeometry(2 + (j % 2) * 1.2, 12, 10).translate(cx + j * 2.4 - n, cy + (j % 2) * 0.6, cz + (j % 3) * 0.8));
+  }
+  grupos.forEach((gs, mat) => { const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat); scene.add(mesh); gs.forEach(g => g.dispose()); });
+  // a decoração é fixa e só enfeita: sem sombra, para a tela dividida (duas câmeras, duas passadas de sombra) caber no fps
+  for (let i = n0; i < scene.children.length; i++) scene.children[i].traverse(o => { o.castShadow = false; });
+}
+
+/* obstáculos: cada um anima com o relógio da pista (L.clock, que anda mais devagar quando o outro ajuda) e acerta só o dono da pista */
+function mkBug(L, z, sp, ph) {
+  const g = new THREE.Group(), legs = [], dk = '#1d8f63';
+  mesh3(new THREE.SphereGeometry(0.42, 14, 10), '#3ddc97', 0, 0.4, 0, g).scale.set(1.3, 0.75, 1);
+  mesh3(new THREE.SphereGeometry(0.26, 12, 8), dk, 0.55, 0.42, 0, g);
+  [-1, 1].forEach(s => {
+    mesh3(new THREE.SphereGeometry(0.07, 8, 6), '#ff3b3b', 0.74, 0.5, s * 0.12, g);
+    mesh3(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 5), dk, 0.68, 0.82, s * 0.12, g).rotation.z = -0.5;
+  });
+  [-0.3, 0.05, 0.4].forEach(lx => [-1, 1].forEach(s => legs.push(mesh3(new THREE.BoxGeometry(0.07, 0.07, 0.6), dk, lx, 0.15, s * 0.42, g))));
+  mesh3(new THREE.SphereGeometry(0.1, 8, 6), '#ff3b3b', -0.1, 0.72, 0, g);
+  scene.add(g);
+  const h = { z, zr: 1.5, x: L.x0, reset() { h.upd(); }, upd() {
+    const a = L.clock * sp + ph;
+    h.x = L.x0 + 3.0 * Math.sin(a); g.position.set(h.x, 0, z); g.rotation.y = Math.cos(a) >= 0 ? 0 : Math.PI;
+    legs.forEach((l, k) => { l.rotation.x = Math.sin(L.clock * 16 + k * 1.3) * 0.5; });
+    const p = players[L.i];
+    if (canHit(p) && p.y < 0.8 && Math.hypot(p.x - h.x, p.z - z) < 0.85) laneHurt(p, p.x - h.x, p.z - z + 0.6, false);
+  } };
+  h.type = 'bug'; L.hz.push(h); return h;
+}
+function mkCable(L, z, w, ph) {
+  const PV = 5.4, LEN = 4.6, AMP = 0.95, x0 = L.x0, c = '#2a3358';
+  [-1, 1].forEach(sg => pbox(null, 0.4, PV + 0.4, 0.4, c, x0 + sg * 4.7, (PV + 0.4) / 2, z));
+  pbox(null, 9.8, 0.4, 0.5, c, x0, PV + 0.4, z);
+  const piv = new THREE.Group(); piv.position.set(x0, PV, z); scene.add(piv);
+  mesh3(new THREE.CylinderGeometry(0.07, 0.07, LEN - 0.5, 8), '#0f172a', 0, -(LEN - 0.5) / 2, 0, piv);
+  mesh3(new THREE.BoxGeometry(0.55, 0.75, 0.4), '#cbd5e1', 0, -LEN + 0.12, 0, piv);
+  [-0.12, 0.12].forEach(px => mesh3(new THREE.BoxGeometry(0.07, 0.3, 0.1), '#ffd23f', px, -LEN - 0.3, 0, piv));
+  const h = { z, zr: 1.5, tx: x0, ty: PV - LEN, reset() { h.upd(); }, upd() {
+    const th = AMP * Math.sin(L.clock * w + ph); piv.rotation.z = th;
+    h.tx = x0 + (LEN - 0.1) * Math.sin(th); h.ty = PV - (LEN - 0.1) * Math.cos(th);
+    const p = players[L.i];
+    if (canHit(p) && Math.abs(p.z - z) < 0.75 && Math.abs(p.x - h.tx) < 0.85 && h.ty + 0.5 > p.y && h.ty - 0.5 < p.y + PH) laneHurt(p, p.x - h.tx, 0.8, false);
+  } };
+  h.type = 'cable'; L.hz.push(h); return h;
+}
+function mkBsod(L, zA, zB, n) {                         // zona de telas azuis que caem; a sombra no chão avisa 1,5 s antes
+  BSOD_TEX = BSOD_TEX || bsodTex();
+  const top = new THREE.MeshLambertMaterial({ map: BSOD_TEX }), side = lam('#0b3fa0'), ps = [];
+  for (let k = 0; k < n; k++) {
+    const g = new THREE.Group(); g.visible = false; scene.add(g);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.35, 2.0), [side, side, top, side, side, side]); m.castShadow = true; g.add(m);
+    const dec = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    dec.rotation.x = -Math.PI / 2; dec.position.y = 0.04; scene.add(dec);
+    ps.push({ g, dec, st: 'wait', t: 0.6 + k * 0.9, age: 0, x: 0, z: 0 });
+  }
+  const h = { z: (zA + zB) / 2, zr: Math.abs(zA - zB) / 2 + 4, ps,
+    reset() { ps.forEach((q, k) => { q.st = 'wait'; q.t = 0.6 + k * 0.9; q.g.visible = false; q.dec.material.opacity = 0; }); },
+    upd(dt) {
+      const p = players[L.i], near = Math.abs(p.z - h.z) < h.zr + 30;
+      for (const q of ps) {
+        if (q.st === 'wait') {
+          q.t -= dt;
+          if (q.t <= 0 && near && pistas.ph === 'run') {
+            const aim = Math.random() < 0.55;              // mais da metade cai perto de quem está correndo, para o aviso valer
+            q.x = aim ? clamp(p.x + (Math.random() - 0.5) * 3, L.x0 - 3.1, L.x0 + 3.1) : L.x0 + (Math.random() * 2 - 1) * 3.1;
+            q.z = clamp(aim ? p.z - 2 - Math.random() * 3 : zB + Math.random() * (zA - zB), zB, zA);
+            q.st = 'fall'; q.age = 0; q.g.visible = true;
+          }
+        } else if (q.st === 'fall') {
+          q.age += dt; const u = Math.min(1, q.age / 1.5);
+          q.g.position.set(q.x, 0.2 + 12.8 * (1 - u * u), q.z);
+          q.dec.position.set(q.x, 0.04, q.z); q.dec.scale.setScalar(0.6 + 0.4 * u); q.dec.material.opacity = 0.12 + 0.5 * u;
+          if (u >= 1) {
+            q.st = 'rest'; q.age = 0; if (near) { sfx.thump(); shake = Math.max(shake, 1.2); }
+            if (canHit(p) && Math.abs(p.x - q.x) < 1.6 && Math.abs(p.z - q.z) < 1.4 && p.y < 1.0) laneHurt(p, p.x - q.x, p.z - q.z, true);
+          }
+        } else {
+          q.age += dt; q.dec.material.opacity = Math.max(0, 0.6 - q.age);
+          if (q.age > 0.8) { q.st = 'wait'; q.t = 1.0 + Math.random() * 1.6; q.g.visible = false; q.dec.material.opacity = 0; }
+        }
+      }
+    } };
+  h.type = 'bsod'; L.hz.push(h); return h;
+}
+function mkStamp(L, z, x, per, ph) {                     // carimbo gigante: a marca vermelha no chão pisca antes da pancada
+  const g = new THREE.Group(), head = new THREE.Group(); g.position.set(L.x0 + x, 0, z); scene.add(g); g.add(head);
+  pbox(head, 3.0, 0.3, 3.0, '#d63a3a', 0, 0.15, 0); pbox(head, 3.0, 0.5, 3.0, '#7a5230', 0, 0.55, 0);
+  mesh3(new THREE.CylinderGeometry(0.3, 0.38, 2.4, 14), '#a9855c', 0, 2.0, 0, head); mesh3(new THREE.SphereGeometry(0.62, 16, 12), '#7a5230', 0, 3.4, 0, head);
+  const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), new THREE.MeshBasicMaterial({ color: 0xd63a3a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  dec.rotation.x = -Math.PI / 2; dec.position.set(L.x0 + x, 0.05, z); scene.add(dec);
+  const h = { z, zr: 3, sx: L.x0 + x, prevU: 0, reset() { h.upd(0); }, upd() {
+    const u = (L.clock + ph) % per; let y = 7.2, a = 0;
+    if (u < 1.6) { y = 7.2; }
+    else if (u < 2.5) { const k = (u - 1.6) / 0.9; y = 7.2 - 0.9 * k; a = 0.2 + 0.35 * (0.5 + 0.5 * Math.sin(k * 22)); }
+    else if (u < 2.65) { const k = (u - 2.5) / 0.15; y = 6.3 * (1 - k * k); a = 0.6; }
+    else if (u < 3.3) { y = 0; a = 0.55; }
+    else { const k = (u - 3.3) / (per - 3.3); y = 7.2 * ease(k); a = 0.55 * (1 - k); }
+    head.position.y = y; dec.material.opacity = a;
+    const p = players[L.i];
+    if (h.prevU < 2.62 && u >= 2.62 && Math.abs(p.z - z) < 30) { sfx.thump(); shake = Math.max(shake, 1.5); }
+    h.prevU = u;
+    if (u >= 2.5 && u < 3.3 && canHit(p) && Math.abs(p.x - g.position.x) < 1.75 && Math.abs(p.z - z) < 1.75 && p.y + PH > y && p.y < y + 0.8) laneHurt(p, p.x - g.position.x, p.z - z, true);
+  } };
+  h.type = 'stamp'; h.ph = ph; h.per = per; L.hz.push(h); return h;
+}
+function mkStampPair(L, z, per, ph) { mkStamp(L, z, -2, per, ph); mkStamp(L, z, 2, per, ph + per / 2); }
+function mkPapers(L, z, side, per, ph) {                 // pilha de papéis que balança (aviso) e desaba para o meio da pista
+  const piv = new THREE.Group(); piv.position.set(L.x0 + side * 3.0, 0, z); scene.add(piv);
+  const pile = new THREE.Group(); pile.position.set(side * 0.5, 0, 0); piv.add(pile);
+  for (let k = 0; k < 9; k++) pbox(pile, 1.0, 0.33, 1.9, k % 2 ? '#fffdf5' : '#f1e9d2', ((k * 37) % 5 - 2) * 0.04, 0.17 + k * 0.33, ((k * 53) % 5 - 2) * 0.05);
+  pbox(pile, 1.04, 0.1, 1.94, '#4a90d9', 0, 1.5, 0);
+  const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.2), new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  dec.rotation.x = -Math.PI / 2; dec.position.set(L.x0 + side * 1.5, 0.05, z); scene.add(dec);
+  const h = { z, zr: 3, sx: L.x0 + side * 1.5, reset() { h.upd(0); }, upd() {
+    const u = (L.clock + ph) % per; let th = 0, a = 0, wob = 0;
+    if (u < 3.6) th = 0;
+    else if (u < 4.8) { const k = (u - 3.6) / 1.2; wob = 0.05 * Math.sin(u * 38) * (0.4 + k); a = 0.18 + 0.3 * (0.5 + 0.5 * Math.sin(k * 24)); }
+    else if (u < 5.5) { const k = (u - 4.8) / 0.7; th = 1.5 * k * k; a = 0.35; }
+    else if (u < 6.5) { th = 1.5; a = 0.2; }
+    else { const k = (u - 6.5) / (per - 6.5); th = 1.5 * (1 - ease(k)); }
+    piv.rotation.z = side * (th + wob); dec.material.opacity = a;
+    const p = players[L.i];
+    if (u > 4.9 && u < 5.6 && canHit(p) && Math.abs(p.x - (L.x0 + side * 1.5)) < 1.8 && Math.abs(p.z - z) < 1.1 && p.y < 2.2) laneHurt(p, -side, 0.6, false);
+  } };
+  h.type = 'papers'; h.ph = ph; h.per = per; L.hz.push(h); return h;
+}
+function mkClip(L, z, sp, ph) {                          // clipe gigante rolando de um lado ao outro
+  const g = new THREE.Group(), ring = new THREE.Group(); ring.position.y = 0.62; g.add(ring); scene.add(g);
+  mesh3(new THREE.TorusGeometry(0.5, 0.1, 8, 24), '#b9c2d0', 0, 0, 0, ring);
+  mesh3(new THREE.TorusGeometry(0.3, 0.07, 8, 20), '#9aa5b5', 0.14, 0, 0.02, ring);
+  const h = { z, zr: 1.5, x: L.x0, reset() { h.upd(); }, upd() {
+    const a = L.clock * sp + ph; h.x = L.x0 + 3.0 * Math.sin(a); g.position.set(h.x, 0, z); ring.rotation.z = -(h.x - L.x0) / 0.62;
+    const p = players[L.i];
+    if (canHit(p) && p.y < 1.0 && Math.hypot(p.x - h.x, p.z - z) < 0.9) laneHurt(p, p.x - h.x, p.z - z + 0.6, false);
+  } };
+  h.type = 'clip'; L.hz.push(h); return h;
+}
+function mkClock(L, z, sp, ph) {                         // relógio de "prazo": o ponteiro gira, sem limite de tempo nenhum
+  CLOCK_TEX = CLOCK_TEX || clockTex();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.14, 40), [lam('#e8d9b5'), new THREE.MeshLambertMaterial({ map: CLOCK_TEX }), lam('#e8d9b5')]);
+  disc.position.set(L.x0, 0.07, z); disc.receiveShadow = true; scene.add(disc);
+  const hand = new THREE.Group(); hand.position.set(L.x0, 0.14, z); scene.add(hand);
+  mesh3(new THREE.BoxGeometry(3.4, 0.3, 0.32), '#d63a3a', 1.7, 0.4, 0, hand); mesh3(new THREE.BoxGeometry(0.9, 0.3, 0.32), '#d63a3a', -0.45, 0.4, 0, hand);
+  mesh3(new THREE.CylinderGeometry(0.42, 0.42, 0.6, 16), '#7a1f1f', 0, 0.3, 0, hand);
+  const h = { z, zr: 4, reset() { h.upd(); }, upd() {
+    const ang = ph + L.clock * sp; hand.rotation.y = ang;
+    const p = players[L.i]; if (!canHit(p) || p.y > 0.7) return;
+    const dx = Math.cos(ang), dz = -Math.sin(ang), rx = p.x - L.x0, rz = p.z - z, t = clamp(rx * dx + rz * dz, -0.9, 3.4);
+    const ex = rx - dx * t, ez = rz - dz * t;
+    if (Math.hypot(ex, ez) < 0.75) laneHurt(p, ex, ez, false);
+  } };
+  h.type = 'clock'; h.ph = ph; h.sp = sp; L.hz.push(h); return h;
+}
+function laneHazards(L) {
+  const zs = (s, o) => LANE.z0 - s * LANE.sec - o;        // posição: seção s (0..5), o metros depois do início dela
+  if (L.i === 0) {                                         // Papai: tecnologia
+    mkBug(L, zs(0, 16), 1.2, 0); mkBug(L, zs(0, 30), 1.3, 2.4);
+    mkCable(L, zs(1, 12), 1.3, 0); mkCable(L, zs(1, 27), 1.3, 2.2);
+    mkBsod(L, zs(2, 4), zs(2, 36), 3);
+    mkBug(L, zs(3, 8), 1.5, 0); mkBug(L, zs(3, 17), 1.5, 3); mkBug(L, zs(3, 26), 1.5, 1.5); mkCable(L, zs(3, 35), 1.4, 1);
+    mkCable(L, zs(4, 9), 1.4, 0); mkBug(L, zs(4, 18), 1.4, 2); mkBsod(L, zs(4, 22), zs(4, 38), 3);
+    mkBug(L, zs(5, 8), 1.5, 1); mkCable(L, zs(5, 19), 1.5, 0.7); mkBsod(L, zs(5, 24), zs(5, 38), 3);
+  } else {                                                 // Mamãe: administração
+    mkClip(L, zs(0, 16), 1.3, 0); mkClip(L, zs(0, 30), 1.3, 2.4);
+    mkStampPair(L, zs(1, 18), 4.4, 0);
+    mkPapers(L, zs(2, 10), -1, 7, 0); mkPapers(L, zs(2, 24), 1, 7, 3.5); mkClip(L, zs(2, 34), 1.5, 1);
+    mkClock(L, zs(3, 12), 1.0, 0); mkClock(L, zs(3, 30), 1.1, 2);
+    mkStampPair(L, zs(4, 10), 4.6, 1); mkClip(L, zs(4, 22), 1.5, 0.5); mkStampPair(L, zs(4, 34), 4.6, 3);
+    mkPapers(L, zs(5, 8), 1, 6.5, 0); mkClock(L, zs(5, 22), 1.2, 1); mkPapers(L, zs(5, 34), -1, 6.5, 2);
+  }
+}
+function laneReset(L) {
+  L.clock = 0; L.slow = 1; L.cp = 0; L.arrived = false; L.helping = false; L.prog = 0;
+  L.hz.forEach(h => h.reset && h.reset());
+}
+function buildPistas() {
+  if (!PISTAS_LIGADAS) return;
+  lanes.forEach(L => { L.cps = Array.from({ length: LANE.n }, (_, s) => LANE.z0 - s * LANE.sec); laneFloors(L); laneDecor(L); laneHazards(L); laneReset(L); });
+}
+
+function lanesUpdate(dt) {
+  lanes.forEach(L => {
+    const p = players[L.i], o = lanes[1 - L.i];
+    L.slow += ((o.helping ? 0.4 : 1) - L.slow) * Math.min(1, 5 * dt);     // o outro segurando ○ deixa os obstáculos daqui mais lentos
+    L.clock += dt * L.slow;
+    for (const h of L.hz) h.upd(dt);
+    L.prog = L.arrived ? 1 : clamp((LANE.z0 - p.z) / (LANE.z0 - LANE.zEnd), 0, 1);
+    for (let s = LANE.n - 1; s > L.cp; s--) if (p.z < L.cps[s]) {            // passou de um arco: esse é o novo ponto de retorno
+      L.cp = s; p.safe = { x: L.x0, y: 0, z: L.cps[s] - 2 }; sparkle(p.x, p.y + 1.5, p.z, 10); sfx.pip(); say('Ponto de retorno salvo!', 1.6); break;
+    }
+    if (!L.arrived && p.ground && p.z < LANE.zEnd - 1) { L.arrived = true; sfx.letter(1); sparkle(p.x, p.y + 1.5, p.z, 30); }
+    L.helping = L.arrived && !o.arrived && !!p.ground && Math.hypot(p.x - L.x0, p.z - LANE.finZ) < 2.7 && !!p.inp.hold;
+  });
+}
+function laneCamTarget(i, outP, outL) {
+  const p = players[i], x0 = LANE.x0[i], y = Math.max(p.y, 0);
+  outP.set(x0 + (p.x - x0) * 0.55, y + 5.8, p.z + 10.5); outL.set(x0 + (p.x - x0) * 0.8, y + 1, p.z - 4);
+}
+function laneCamsSnap() { for (let i = 0; i < 2; i++) laneCamTarget(i, lcP[i], lcL[i]); }
+function laneCamsFrame(dt) {
+  fadeCams.length = 0;
+  if (!pistas.on) { fadeCams.push(camera.position); return; }
+  if (pistas.ph !== 'merge') for (let i = 0; i < 2; i++) {          // durante a junção as câmeras das pistas ficam paradas onde estavam
+    laneCamTarget(i, bV1, bV2); lcP[i].lerp(bV1, 1 - Math.exp(-4 * dt)); lcL[i].lerp(bV2, 1 - Math.exp(-6 * dt));
+  }
+  for (let i = 0; i < 2; i++) {
+    const c = laneCams[i]; c.position.copy(lcP[i]);
+    if (shake > 0.05) c.position.set(c.position.x + (Math.random() - .5) * shake * 0.05, c.position.y + (Math.random() - .5) * shake * 0.05, c.position.z);
+    c.lookAt(lcL[i]); fadeCams.push(c.position);
+  }
+  if (pistas.k > 0) fadeCams.push(camera.position);
+}
+function pistasEnter() {
+  pistas.on = true; pistas.ph = 'enter'; pistas.t = 0; pistas.k = 1; pistas.wait = 0;
+  lanes.forEach(L => {
+    laneReset(L); const p = players[L.i];
+    p.x = L.x0; p.z = 2; p.y = 0.3; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0; p.flat = 0;
+    p.safe = { x: L.x0, y: 0, z: 2 };
+  });
+  laneCamsSnap(); sfx.open(); flash = 0.6; aviso('Agora cada um na sua pista!', 3);
+}
+function pistasMerge() {
+  pistas.ph = 'merge'; pistas.t = 0; pistas.k = 0;
+  players.forEach((p, i) => {
+    p.x = i ? 2 : -2; p.z = ZS[3] - 3; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0.5; p.flat = 0;
+    p.safe = { x: p.x, y: 0, z: p.z };
+  });
+  lanes.forEach(L => { L.helping = false; });
+  snapCamera(); sfx.fanfare(); flash = 0.5; aviso('Juntos de novo!', 2.4);
+}
+function pistasSkip() {                                  // ensaio (N) e atalho de emergência
+  if (pistas.pending) { pistas.pending = false; pistas.done = true; return; }
+  if (pistas.on && pistas.ph !== 'merge') pistasMerge();
+}
+function pistasUpdate(dt) {
+  if (pistas.pending) { pistas.t -= dt; if (pistas.t <= 0) { pistas.pending = false; pistasEnter(); } return; }
+  if (!pistas.on) return;
+  if (pistas.ph !== 'merge') lanesUpdate(dt);
+  if (pistas.ph === 'enter') {
+    pistas.t += dt; pistas.k = 1 - ease(pistas.t / 1.2);
+    if (pistas.t >= 1.2) { pistas.k = 0; pistas.ph = 'run'; pistas.t = 0; aviso('Valendo! Cheguem ao fim da pista', 1.8); sfx.count(true); }
+  } else if (pistas.ph === 'run') {
+    pistas.t += dt;
+    if (lanes[0].arrived && lanes[1].arrived) { pistas.wait += dt; if (pistas.wait >= 1.4) pistasMerge(); } else pistas.wait = 0;
+  } else {
+    pistas.t += dt; pistas.k = ease(pistas.t / 1.2);
+    if (pistas.t >= 1.2) { pistas.k = 1; pistas.on = false; pistas.ph = 'off'; pistas.done = true; }
+  }
+}
+function pistasHint() {
+  const a = lanes[0], b = lanes[1];
+  if (pistas.ph === 'enter') return 'Cada um na sua pista! Prontos…';
+  if (pistas.ph === 'merge') return 'Juntos de novo!';
+  if (a.arrived && b.arrived) return 'Os dois chegaram! As telas vão se juntar.';
+  if (a.arrived || b.arrived) { const f = a.arrived ? 0 : 1; return NAMES[f] + ' chegou! Segure ○ no círculo para deixar os obstáculos ' + (f ? 'do ' : 'da ') + NAMES[1 - f] + ' mais lentos.'; }
+  return 'Cada um na sua pista! Desvie dos obstáculos. Quem cair volta ao ponto de retorno.';
+}
+function uiPistas() {
+  const on = pistas.on && pistas.k < 0.03;
+  $('split').classList.toggle('on', on);
+  $('aviso').classList.toggle('mini', pistas.on); $('keys').classList.toggle('oculto', pistas.on);   // aviso menor e sem a dica de tela cheia enquanto a tela está dividida
+  if (!on) return;
+  [0, 1].forEach(i => {
+    const L = lanes[i], o = lanes[1 - i], s = i ? 'R' : 'L';
+    $('pf' + s).style.width = Math.round(L.prog * 100) + '%';
+    let t = '';
+    if (L.arrived) t = o.arrived ? 'Os dois chegaram!' : L.helping ? 'Obstáculos ' + (i ? 'do ' : 'da ') + NAMES[1 - i] + ' mais lentos!' : 'Chegou! Segure ○ no círculo para ajudar ' + art(1 - i) + '.';
+    else if (o.helping) t = NAMES[1 - i] + ' está ajudando: obstáculos mais lentos!';
+    setText($('ps' + s), t);
+  });
+}
+
+/* ---------- 2) FASE BÔNUS DA IRMÃ MAIS VELHA ----------
+   Depois da fase de memória e antes do bloco final. Um controle, só o botão ✕, estoura os balões que seguram o último
+   bloco. Impossível perder: se ninguém apertar nada, termina sozinha em 30 segundos. */
+const BON = { n: 8, secs: 30 };
+const bonus = { pending: false, on: false, done: false, fin: false, t: 0, endT: 0, autoT: 0, popped: 0, order: [], balloons: [], prev: {} };
+const BCOL = ['#ff5a5f', '#ffd23f', '#3ddc97', '#4aa3ff', '#a45ee0', '#ff8a3d', '#ff7eb6', '#2ec4b6'];
+function buildBonus() {
+  if (!BONUS_LIGADO) return;
+  for (let k = 0; k < BON.n; k++) {
+    const g = new THREE.Group(), col = BCOL[k % BCOL.length];
+    mesh3(new THREE.SphereGeometry(0.95, 16, 12), col, 0, 0, 0, g).scale.y = 1.2;
+    mesh3(new THREE.ConeGeometry(0.16, 0.3, 8), col, 0, -1.2, 0, g).rotation.x = Math.PI;
+    g.visible = false; scene.add(g);
+    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 4), lam('#ffffff')); str.visible = false; scene.add(str);
+    bonus.balloons.push({ g, str, col, k, popped: false });
+  }
+}
+function xPressed() {              // ✕ do PS4 (botão 0) de qualquer controle, ou Espaço/Enter no teclado; só conta o momento em que aperta
+  let hit = false;
+  const gp = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const pad of gp) {
+    if (!pad || !pad.connected) continue;
+    const d = !!(pad.buttons[0] && pad.buttons[0].pressed), k = 'p' + pad.index;
+    if (d && !bonus.prev[k]) hit = true; bonus.prev[k] = d;
+  }
+  for (const c of ['Space', 'Enter']) { const d = keys.has(c); if (d && !bonus.prev[c]) hit = true; bonus.prev[c] = d; }
+  return hit;
+}
+function bonusStart() {
+  bonus.on = true; bonus.fin = false; bonus.t = 0; bonus.popped = 0; bonus.autoT = 0;
+  bonus.balloons.forEach(b => { b.popped = false; });
+  bonus.order = bonus.balloons.map((_, i) => i); for (let i = bonus.order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0, t = bonus.order[i]; bonus.order[i] = bonus.order[j]; bonus.order[j] = t; }
+  bonus.prev = {}; xPressed();                              // anota o que já está apertado, para não estourar um balão sem querer
+  const z = blocks[5].z + 4.5;                              // perto o bastante do bloco para os dois aparecerem inteiros na câmera do bônus
+  players.forEach((p, i) => { p.x = i ? 3 : -3; p.z = z; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.safe = { x: p.x, y: 0, z }; });
+  snapCamera(); flash = 0.6; sfx.open(); aviso('Agora é a vez da irmã mais velha!', 2.6);
+}
+function popNext() {
+  const k = bonus.order.find(i => !bonus.balloons[i].popped); if (k === undefined) return;
+  const b = bonus.balloons[k]; b.popped = true; bonus.popped++;
+  const { x, y, z } = b.g.position, cols = [b.col, '#ffffff', '#ffe066'];
+  for (let j = 0; j < 36; j++) {
+    const a = Math.random() * 6.283, e = Math.random() * 3.14 - 1.57, sp = 3 + Math.random() * 5;
+    emit(x, y, z, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 2, Math.sin(a) * Math.cos(e) * sp, cols[j % 3], 0.9, 1.3 + Math.random() * 0.8, 6);
+  }
+  b.g.visible = b.str.visible = false; sfx.pop(); rumbleAll(0.3, 0.6, 110);
+  if (bonus.popped >= BON.n) { bonus.fin = true; bonus.endT = 1.2; sfx.open(); const b5 = blocks[5]; sparkle(b5.x, b5.y, b5.z, 40); aviso('O último bloco foi liberado!', 2.6); }
+}
+function bonusFinish() {
+  bonus.on = false; bonus.fin = false; bonus.done = true; bonus.pending = false;
+  bonus.balloons.forEach(b => { b.popped = true; b.g.visible = b.str.visible = false; });
+}
+function bonusSkip() {                                   // ensaio (N) e atalho de emergência
+  if (bonus.pending) { bonus.pending = false; bonus.done = true; return; }
+  if (bonus.on) bonusFinish();
+}
+function bonusUpdate(dt) {
+  if (bonus.pending) { bonus.t -= dt; if (bonus.t <= 0) { bonus.pending = false; bonusStart(); } return; }
+  if (!bonus.on) return;
+  if (bonus.fin) { bonus.endT -= dt; if (bonus.endT <= 0) bonusFinish(); return; }
+  bonus.t += dt;
+  if (xPressed()) popNext();
+  if (bonus.t >= BON.secs - 2.5) { bonus.autoT -= dt; if (bonus.autoT <= 0) { popNext(); bonus.autoT = 0.12; } }   // ninguém apertou: estoura sozinho
+}
+function bonusHint() {
+  if (bonus.fin) return 'O último bloco foi liberado!';
+  return 'Irmã mais velha: só o botão ✕ estoura os balões! (' + bonus.popped + '/' + BON.n + ') · termina sozinho em ' + Math.max(0, Math.ceil(BON.secs - bonus.t)) + ' s';
+}
+function bonusFrame() {                                  // balões bobeando em volta do último bloco, presos a ele por fios
+  const b5 = blocks[5];
+  bonus.balloons.forEach(b => {
+    if (!bonus.on || b.popped) { b.g.visible = false; b.str.visible = false; return; }
+    const a = b.k * (Math.PI * 2 / BON.n) + 0.3 + Math.sin(T * 0.4 + b.k) * 0.12, r = 3.8 + (b.k % 2) * 1.5;
+    const x = b5.x + Math.cos(a) * r, y = b5.y + 2.2 + (b.k % 3) * 0.9 + Math.sin(T * 1.3 + b.k * 1.7) * 0.35, z = b5.z + Math.sin(a) * r * 0.6;
+    b.g.position.set(x, y, z); b.g.visible = true;
+    bV1.set(b5.x, b5.y + BS / 2 - 0.1, b5.z); bV2.set(x, y - 1.2, z); bV3.subVectors(bV2, bV1);
+    const len = bV3.length(); b.str.position.copy(bV1).addScaledVector(bV3, 0.5); b.str.scale.set(1, len, 1);
+    b.str.quaternion.setFromUnitVectors(V_UP, bV3.normalize()); b.str.visible = true;
+  });
+}
+
+function novidadesReset() {                              // resetGame (R depois da revelação, novo jogo)
+  pistas.pending = pistas.on = pistas.done = false; pistas.ph = 'off'; pistas.t = 0; pistas.k = 1; pistas.wait = 0;
+  lanes.forEach(laneReset);
+  bonus.pending = bonus.on = bonus.done = bonus.fin = false; bonus.t = 0; bonus.popped = 0;
+  bonus.balloons.forEach(b => { b.popped = false; b.g.visible = b.str.visible = false; });
+  avisoT = 0; $('aviso').classList.remove('on'); $('split').classList.remove('on');
+}
+
+/* ---- desenho: jogo normal = 1 câmera; pistas = 2 câmeras lado a lado; transição = 3 áreas (as telas se abrem/juntam) ---- */
+function paneRender(cam, x, w, H, foco) {
+  if (w < 2) return;
+  cam.aspect = w / H; cam.updateProjectionMatrix();
+  renderer.setViewport(x, 0, w, H); renderer.setScissor(x, 0, w, H);
+  sun.position.set(foco.x + 20, 42, foco.z + 16); sun.target.position.set(foco.x, 0, foco.z);     // a sombra do sol acompanha quem aparece nessa área
+  renderer.render(scene, cam);
+}
+/* com a tela dividida o sol desenha o mapa de sombras uma vez por área: um mapa menor mantém o fps (medido: 36 -> 44 fps numa placa integrada) */
+function shadowRes(n) {
+  if (sun.shadow.mapSize.x === n) return;
+  sun.shadow.mapSize.set(n, n);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }       // o three recria o mapa no tamanho novo na próxima passada
+}
+function renderFrame() {
+  const W = window.innerWidth, H = window.innerHeight, k = pistas.on ? pistas.k : 1;
+  shadowRes(k >= 1 ? 2048 : 1024);
+  if (k >= 1) {
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    renderer.render(scene, camera); return;
+  }
+  renderer.setScissorTest(true);
+  const lado = (1 - k) * W / 2, a = players[0], b = players[1];
+  paneRender(camL, 0, lado, H, a);
+  paneRender(camR, W - lado, lado, H, b);
+  if (k > 0) paneRender(camera, lado, W - 2 * lado, H, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
 }
 
 /* =========================================================
@@ -951,6 +1478,7 @@ function camTargets(out) {
     px = b5.x + Math.sin(ang) * 15 * e + px * (1 - e) * 0.5; pz = b5.z + Math.cos(ang) * 15 * e + (pz - b5.z) * (1 - e);
     py = 6.5 + 1.5 * Math.sin(rt * 0.4); lx = b5.x; ly = b5.y + 1.5 - 1.5 * e; lz = b5.z;
   }
+  if (bonus.on) { px = b5.x; py = 8.5; pz = b5.z + 18; lx = b5.x; ly = 4.8; lz = b5.z + 1; }   // bônus: o bloco e os balões ocupam a tela
   out.p.set(px, py, pz); out.l.set(lx, ly, lz);
 }
 const ct = { p: new THREE.Vector3(), l: new THREE.Vector3() };
@@ -972,9 +1500,10 @@ function frame(dt) {
     const air = !p.ground, sw = air ? 0.5 : Math.sin(p.anim * 2.6) * Math.min(1, sp / 4);
     o.footL.position.z = sw * 0.25; o.footR.position.z = -sw * 0.25;
     o.armL.rotation.x = air ? -2.4 : -sw * 0.9; o.armR.rotation.x = air ? -2.4 : sw * 0.9;
-    if (state === 'reveal' && revealed) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }
+    if ((state === 'reveal' && revealed) || bonus.on) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }   // comemorando (no bônus, torcendo pela irmã)
     const st = clamp(p.vy * 0.012, -0.1, 0.12);
     g.scale.set(1 - st * 0.6, 1 + st, 1 - st * 0.6);
+    if (p.flat > 0) { p.flat -= dt; const f = Math.min(1, p.flat * 3); g.scale.set(1 + 0.35 * f, 1 - 0.6 * f, 1 + 0.35 * f); }   // amassado por um obstáculo grande
     g.position.y += air ? 0 : Math.abs(Math.sin(p.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
     g.visible = !(p.invul > 0 && Math.floor(T * 14) % 2);
     // anel no chão
@@ -992,7 +1521,7 @@ function frame(dt) {
     const u = (k + 0.5) / beads.length, sag = Math.max(0, (LEASH - dist)) * 0.07 * 4 * u * (1 - u) * 1.0;
     m.position.set(a.x + (b.x - a.x) * u, a.y + 0.9 + (b.y - a.y) * u - Math.min(sag, 1.6), a.z + (b.z - a.z) * u);
     m.material.color.set(ten > 0.55 ? (k % 2 ? '#ff5252' : '#ffffff') : PCOL[k % 2].color);
-    m.visible = state === 'play' || state === 'countdown';
+    m.visible = (state === 'play' || state === 'countdown') && !pistas.on;
   });
   /* blocos */
   blocks.forEach(bk => {
@@ -1030,12 +1559,16 @@ function frame(dt) {
   const a2 = players[0], b2 = players[1];
   const mx = (a2.x + b2.x) / 2, mz = (a2.z + b2.z) / 2;
   sun.position.set(mx + 20, 42, mz + 16); sun.target.position.set(mx, 0, mz);
-  camTargets(ct);
-  const k = 1 - Math.exp(-3.2 * dt);
-  camPos.lerp(ct.p, k); camLook.lerp(ct.l, 1 - Math.exp(-4.5 * dt));
+  if (!(pistas.on && pistas.ph !== 'merge')) {          // nas pistas a câmera principal fica parada até as telas se juntarem
+    camTargets(ct);
+    const k = 1 - Math.exp(-3.2 * dt);
+    camPos.lerp(ct.p, k); camLook.lerp(ct.l, 1 - Math.exp(-4.5 * dt));
+  }
   camera.position.copy(camPos);
   if (shake > 0.05) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake * 0.07, (Math.random() - .5) * shake * 0.07, (Math.random() - .5) * shake * 0.07));
   camera.lookAt(camLook);
+  laneCamsFrame(dt);
+  bonusFrame(dt);
   updateParticles(dt);
   ui();
 }
@@ -1060,6 +1593,10 @@ function stageHint() {
   const lost = players.find(p => !p.src);
   if (lost) return { t: 'Controle do ' + NAMES[lost.i] + ' sumiu! Aperte um botão para voltar.', w: true };
   if (msg.t > 0) return { t: msg.text, w: false };
+  if (pistas.pending) return { t: 'Letra E! Preparem-se: agora cada um corre na sua pista.', w: false };
+  if (pistas.on) return { t: pistasHint(), w: false };
+  if (bonus.pending) return { t: 'Última letra! Mas ainda falta uma surpresa…', w: false };
+  if (bonus.on) return { t: bonusHint(), w: false };
   if (leashHit > 0) return { t: 'Esperem um pelo outro! Vocês estão muito longe.', w: true };
   const L = i => 'Vez ' + (i ? 'da ' : 'do ') + NAMES[i];
   switch (cur) {
@@ -1098,6 +1635,7 @@ function ui() {
   else if (state === 'reveal') { $('hint').style.display = 'none'; }
   const s = Math.floor(playT), tm = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   setText($('timer'), tm);
+  uiPistas();
 }
 
 /* =========================================================
@@ -1184,6 +1722,8 @@ setTimeout(() => $(OFFLINE ? 's1' : 'code').focus(), 50);
    INÍCIO
    ========================================================= */
 buildWorld();
+buildPistas();
+buildBonus();
 snapCamera();
 buildSlots();
 let acc = 0;
@@ -1192,7 +1732,7 @@ function loop(t) {
   let guard = 0;
   while (acc >= 1 / 60 && guard++ < 6) { update(1 / 60); acc -= 1 / 60; }
   frame(dt);
-  renderer.render(scene, camera);
+  renderFrame();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -1202,8 +1742,9 @@ requestAnimationFrame(loop);
 if (import.meta.env && import.meta.env.DEV) {
   window.__game = {
     players, blocks, solids, stage1, elev, simon, fin, pads, sweepers, plates, scene, camera,
+    pistas, lanes, LANE, bonus, BON,            // novidades: pistas em tela dividida e fase bônus (ver PISTAS_LIGADAS e BONUS_LIGADO)
     keys,
-    update, frame,
+    update, frame, renderFrame,
     get state()    { return state; },
     get cur()      { return cur; },
     get SECRET()   { return SECRET; },

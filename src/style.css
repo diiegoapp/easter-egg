@@ -65,6 +65,29 @@
     padding:6px 14px;font-size:14px;font-weight:700;display:none;}
   #tag.on{display:block;}
 
+  /* ---------- pistas em tela dividida e avisos grandes ---------- */
+  #split{position:absolute;inset:0;pointer-events:none;display:none;}
+  #split.on{display:block;}
+  #sdiv{position:absolute;left:50%;top:0;bottom:0;width:6px;margin-left:-3px;background:#fff;box-shadow:0 0 0 2px rgba(20,20,45,.35),0 0 18px rgba(255,255,255,.7);}
+  .pl2{position:absolute;bottom:calc(52px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:5px 16px;border-radius:999px;color:#fff;
+    font-size:clamp(13px,1.5vw,20px);font-weight:700;white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,.2);}
+  #plL{left:25%;background:#e8710a;} #plR{left:75%;background:#8e44ad;}
+  .pg{position:absolute;bottom:calc(30px + env(safe-area-inset-bottom,0px));width:42%;max-width:520px;height:12px;transform:translateX(-50%);border-radius:999px;
+    background:rgba(255,255,255,.55);box-shadow:0 0 0 2px rgba(20,20,45,.25);overflow:hidden;}
+  #pgL{left:25%;} #pgR{left:75%;}
+  .pg i{display:block;height:100%;width:0;border-radius:999px;transition:width .2s linear;}
+  #pfL{background:#e8710a;} #pfR{background:#8e44ad;}
+  .ps{position:absolute;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:44%;text-align:center;padding:8px 18px;border-radius:18px;
+    background:rgba(255,255,255,.92);color:#2b2540;font-size:clamp(14px,1.7vw,22px);font-weight:600;box-shadow:0 4px 18px rgba(30,40,80,.18);}
+  .ps:empty{display:none;}
+  #psL{left:25%;} #psR{left:75%;}
+  #aviso{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%) scale(.6);max-width:90vw;text-align:center;padding:14px 34px;border-radius:26px;pointer-events:none;
+    background:rgba(20,20,45,.8);color:#fff;font-size:clamp(26px,4.6vw,64px);font-weight:700;line-height:1.15;text-shadow:0 4px 0 rgba(0,0,0,.3);
+    opacity:0;transition:opacity .35s,transform .45s cubic-bezier(.2,1.3,.4,1);z-index:30;}
+  #aviso.on{opacity:1;transform:translate(-50%,-50%) scale(1);}
+  #aviso.mini{top:27%;padding:8px 24px;font-size:clamp(20px,2.8vw,40px);}
+  #keys.oculto{display:none;}
+
   /* ---------- lobby / contagem ---------- */
   #lobby{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;padding:16px;}
   #lobby.on{display:flex;}

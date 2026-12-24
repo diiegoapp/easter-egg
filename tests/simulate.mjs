@@ -16,15 +16,17 @@ const realThree = path.join(root, 'node_modules', 'three', 'build', 'three.modul
 const shim = path.join(cache, 'three-shim.mjs');
 fs.writeFileSync(shim, `export * from '${realThree}';
 export class WebGLRenderer { constructor() { this.shadowMap = {}; this.capabilities = { getMaxAnisotropy: () => 8 }; }
-  setPixelRatio() {} setSize() {} render() {} }\n`);
+  setPixelRatio() {} setSize() {} render(sc, cam) { (globalThis.__desenhos ||= []).push(cam); } setViewport() {} setScissor() {} setScissorTest() {} }\n`);
 
 // modo: 'development' (build web, login por código) ou 'single' (arquivo único offline, digitação manual)
-const empacotar = (modo, outfile) => build({
+const empacotar = (modo, outfile, chaves = {}) => build({
   entryPoints: [path.join(root, 'src', 'main.js')], bundle: true, format: 'esm', platform: 'node', target: 'esnext',
   outfile, logLevel: 'silent',
   loader: { '.css': 'empty', '.woff2': 'empty', '.woff': 'empty' },
   define: { 'import.meta.env': `{"DEV":true,"MODE":"${modo}"}`, 'import.meta.env.DEV': 'true', 'import.meta.env.MODE': `"${modo}"` },
-  plugins: [{ name: 'three-shim', setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: shim })); } }]
+  plugins: [{ name: 'three-shim', setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: shim })); } },
+    // troca o valor das chaves PISTAS_LIGADAS / BONUS_LIGADO no código-fonte, para testar o jogo com cada novidade desligada
+    { name: 'chaves', setup(b) { b.onLoad({ filter: /src[\\/]main\.js$/ }, async a => { let t = await fs.promises.readFile(a.path, 'utf8'); for (const [k, v] of Object.entries(chaves)) { const r = new RegExp('const ' + k + ' = (true|false);'); if (!r.test(t)) throw new Error('chave não achada: ' + k); t = t.replace(r, 'const ' + k + ' = ' + v + ';'); } return { contents: t, loader: 'js', resolveDir: path.dirname(a.path) }; }); } }]
 });
 const out = path.join(cache, 'game.mjs');
 await empacotar('development', out);
@@ -88,12 +90,18 @@ if (!G) { process.stderr.write('window.__game não foi exposto (veja o contrato 
 
 // 3) utilitários de teste
 const dt = 1 / 60;
-const step = n => { for (let i = 0; i < n; i++) { G.update(dt); G.frame(dt); } };
+let frames = 0;                                                  // quadros simulados até agora (para medir tempos)
+const step = n => { for (let i = 0; i < n; i++) { G.update(dt); G.frame(dt); frames++; } };
 let falhas = 0;
 const check = (ok, msg) => { out_((ok ? 'OK    ' : 'FALHA ') + msg); if (!ok) falhas++; };
 const key = (type, code) => win.listeners[type]({ code, target: { tagName: 'BODY' }, preventDefault() {} });
 const tp = (p, x, z, y = 0) => { p.x = x; p.z = z; p.y = y; p.vx = p.vy = p.vz = 0; p.px = x; p.pz = z; };
 const press = (codes, frames) => { codes.forEach(c => G.keys.add(c)); step(frames); codes.forEach(c => G.keys.delete(c)); };
+// avança até a condição valer (ou até estourar o limite de quadros) e devolve se valeu
+const ate = (cond, max = 600) => { for (let i = 0; i < max && !cond(); i++) step(1); return cond(); };
+// quantas áreas (câmeras) o jogo desenha num quadro: 1 normal, 2 tela dividida, 3 nas transições
+const desenhos = () => { globalThis.__desenhos = []; G.renderFrame(); return globalThis.__desenhos.length; };
+const LANE_FIN = G.LANE.finZ;
 
 // 4) cenário completo
 check(G.state === 'secret' && els.manual.removed === true && !(els.byCode && els.byCode.removed), 'build web: tela inicial pede o código (campos de senha saem do DOM)');
@@ -151,6 +159,80 @@ check(Math.hypot(P.x - M.x, P.z - M.z) <= 15.2, 'a corda limita a distância ent
 tp(P, 2, -76); tp(M, 0, -80); step(5); press(['Enter'], 14); step(40);
 check(G.cur === 2, 'Mamãe bate no bloco E');
 
+// ---- novidade 1: pistas em tela dividida (entre a fase 2 e a fase 3) ----
+const LN = G.lanes, L0 = LN[0], L1 = LN[1];
+const solta = () => step(150);                                   // espera o tombo e a invulnerabilidade passarem
+check(G.pistas.pending && !G.pistas.on && G.cur === 2, 'depois da letra E o trecho das pistas fica agendado');
+check(ate(() => G.pistas.on, 400) && G.pistas.ph === 'enter', 'as pistas começam logo depois da letra');
+check(Math.abs(P.x - L0.x0) < 5 && Math.abs(M.x - L1.x0) < 5 && P.x < -100 && M.x > 100, 'Papai vai para a pista da esquerda e Mamãe para a da direita');
+const zIni = P.z; press(['KeyW'], 20);
+check(Math.abs(P.z - zIni) < 0.3, 'enquanto as telas se abrem os jogadores esperam parados');
+step(20);
+check(desenhos() === 3, 'as telas se abrindo: 3 áreas desenhadas (mundo no meio, uma pista de cada lado)');
+check(ate(() => G.pistas.ph === 'run', 200) && G.pistas.k === 0, 'depois da abertura o jogo valendo em tela dividida');
+check(desenhos() === 2 && globalThis.__desenhos[0] !== globalThis.__desenhos[1], 'tela dividida: duas câmeras diferentes, uma para cada jogador');
+press(['KeyW'], 60);
+check(P.z < zIni - 3 && P.x < -100, 'na pista o Papai corre para frente');
+check(Math.hypot(P.x - M.x, P.z - M.z) > 100 && P.x < -100, 'a corda entre os dois não vale nas pistas');
+check(L0.hz.length >= 14 && L1.hz.length >= 14, 'as duas pistas têm obstáculos de verdade');
+const tipos = L => new Set(L.hz.map(h => h.type));
+check(['bug', 'cable', 'bsod'].every(t => tipos(L0).has(t)) && ['stamp', 'papers', 'clip', 'clock'].every(t => tipos(L1).has(t)), 'Papai: bugs, cabos e telas azuis. Mamãe: carimbos, papéis, clipes e relógio de prazo');
+
+// obstáculos do Papai
+const bug = L0.hz.find(h => h.type === 'bug');
+tp(P, bug.x, bug.z, 1.5); step(2);
+check(P.stun === 0, 'pular por cima do bug evita o tombo');
+tp(P, bug.x, bug.z, 0); step(2);
+check(P.stun > 0 && G.state === 'play', 'o bug derruba o Papai (e não existe game over)'); solta();
+const cabo = L0.hz.find(h => h.type === 'cable');
+let tombo = false; for (let i = 0; i < 900 && !tombo; i++) { tp(P, cabo.tx, cabo.z, 0); step(1); tombo = P.stun > 0; }
+check(tombo, 'o cabo que balança derruba quem fica no caminho'); solta();
+const tela = L0.hz.find(h => h.type === 'bsod'), q = tela.ps[0];
+tp(P, L0.x0, tela.z); q.st = 'fall'; q.age = 1.4; q.x = P.x; q.z = P.z; q.g.visible = true; step(1);
+check(q.dec.material.opacity > 0.4 && q.g.position.y > 0.3, 'a sombra de aviso aparece antes da tela azul chegar ao chão');
+step(8);
+check(P.stun >= 0.9 && P.flat > 0, 'a tela azul que cai amassa quem não saiu da sombra'); solta();
+
+// ponto de retorno
+tp(P, L0.x0, L0.cps[2] - 1); step(3);
+check(L0.cp === 2 && P.safe.z === L0.cps[2] - 2, 'passar de um arco salva o ponto de retorno');
+tp(P, L0.x0 + 30, L0.cps[2] - 5, -8.9); step(10);
+check(P.y > -5 && Math.abs(P.z - (L0.cps[2] - 2)) < 1.5 && Math.abs(P.x - L0.x0) < 2, 'quem cai da pista volta ao último ponto de retorno'); solta();
+
+// obstáculos da Mamãe
+const carimbo = L1.hz.find(h => h.type === 'stamp');
+L1.clock = 2.7 - carimbo.ph + carimbo.per * 3; tp(M, carimbo.sx, carimbo.z); step(2);
+check(M.stun >= 0.9 && M.flat > 0, 'o carimbo gigante que bate amassa quem está embaixo'); solta();
+const pilha = L1.hz.find(h => h.type === 'papers');
+L1.clock = 5.2 - pilha.ph + pilha.per * 3; tp(M, pilha.sx, pilha.z); step(2);
+check(M.stun > 0, 'a pilha de papéis que desaba derruba quem está no caminho'); solta();
+const clipe = L1.hz.find(h => h.type === 'clip');
+tp(M, clipe.x, clipe.z); step(2);
+check(M.stun > 0, 'o clipe que rola derruba a Mamãe'); solta();
+const rel = L1.hz.find(h => h.type === 'clock');
+L1.clock = -rel.ph / rel.sp; tp(M, L1.x0 + 1.7, rel.z); step(2);
+check(M.stun > 0, 'o ponteiro do relógio de prazo derruba quem não pula'); solta();
+check(G.state === 'play' && G.pistas.on, 'depois de todos os tombos o jogo segue, sem game over');
+
+// chegada: quem chega primeiro segura ○ para deixar os obstáculos do outro mais lentos
+G.keys.add('ShiftRight'); step(60); const lentaSemChegar = L0.slow; G.keys.delete('ShiftRight');
+check(!L1.helping && lentaSemChegar > 0.95, 'segurar ○ antes de chegar não ajuda ninguém');
+tp(P, L0.x0, LANE_FIN); step(3);
+check(L0.arrived && !L1.arrived && L0.prog === 1, 'Papai chega ao fim da pista primeiro');
+G.keys.add('KeyE'); step(90);
+check(L0.helping && L1.slow < 0.6 && L0.slow > 0.95, 'Papai segura ○ no círculo: os obstáculos da Mamãe ficam mais lentos');
+G.keys.delete('KeyE'); step(150);
+check(!L0.helping && L1.slow > 0.95, 'soltou ○: os obstáculos voltam à velocidade normal');
+tp(M, L1.x0, LANE_FIN); step(3);
+check(L1.arrived, 'Mamãe chega ao fim da pista');
+check(ate(() => G.pistas.ph === 'merge', 300), 'quando os dois chegam as telas começam a se juntar');
+step(30);
+check(desenhos() === 3 && G.pistas.k > 0 && G.pistas.k < 1, 'as telas se juntando: 3 áreas desenhadas (mundo crescendo no meio)');
+check(ate(() => !G.pistas.on, 200) && G.pistas.done && G.pistas.k === 1, 'as telas se juntaram');
+check(desenhos() === 1 && Math.abs(P.x) < 6 && Math.abs(P.z - (-89)) < 3 && Math.abs(M.x) < 6, 'os dois voltam juntos ao mundo, no começo da fase 3');
+step(5); check(G.cur === 2 && Math.hypot(P.x - M.x, P.z - M.z) < 15.5, 'a corda volta a valer e a fase 3 segue de onde parou');
+
+
 tp(M, 7, -89); tp(P, -4, -94, 0.65); step(5); step(240);
 check(G.elev.h > 0.99, 'elevador sobe com o botão pressionado');
 check(P.y > 4.5, 'Papai subiu no elevador');
@@ -181,6 +263,33 @@ for (const k of G.simon.seq.slice()) { tp(P, 0, -150); step(2); tp(P, G.pads[k].
 check(G.simon.state === 'done', 'sequência certa conclui a fase');
 tp(P, 0, -172); tp(M, 3, -170); step(5); press(['Space'], 14); step(40);
 check(G.cur === 5, 'Papai bate no último N');
+
+// ---- novidade 2: fase bônus da irmã mais velha (depois da memória, antes do bloco final) ----
+check(G.bonus.pending && !G.bonus.on && !G.bonus.done, 'depois da última letra o bônus fica agendado');
+check(ate(() => G.bonus.on, 400), 'o bônus começa logo depois da letra');
+const fb0 = frames;                                              // o relógio de 30 s começa no aviso
+check(Math.abs(P.z - (G.blocks[5].z + 4.5)) < 1.5 && Math.abs(M.z - P.z) < 1.5, 'os dois são levados para perto do último bloco');
+check(!G.blocks[5].active, 'o último bloco continua travado durante o bônus');
+const zb = P.z; press(['KeyW', 'Space', 'ArrowUp'], 20);
+check(Math.abs(P.z - zb) < 0.2 && G.bonus.popped === 1, 'os controles dos pais não movem ninguém no bônus (e o Espaço já valeu como ✕)');
+press(['KeyE', 'ShiftRight', 'KeyA', 'ArrowLeft'], 12);
+check(G.bonus.popped === 1, 'só o ✕ conta: segurar ○ ou apertar outros botões não estoura balão');
+press(['Enter'], 6);
+check(G.bonus.popped === 2, 'Enter (✕ do teclado 2) estoura um balão por apertada');
+press(['Space'], 120);
+check(G.bonus.popped === 3, 'segurar o botão não estoura mais de um balão');
+const pad = { connected: true, index: 3, buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0, 0, 0] };
+navigator.getGamepads = () => [null, null, null, pad];
+pad.buttons[1].pressed = true; step(4); pad.buttons[1].pressed = false; step(2);
+check(G.bonus.popped === 3, 'o ○ do controle não estoura balão');
+pad.buttons[0].pressed = true; step(4); pad.buttons[0].pressed = false; step(2);
+check(G.bonus.popped === 4, 'o ✕ de um controle (mesmo um terceiro, só da irmã) estoura um balão');
+navigator.getGamepads = () => [];
+check(G.bonus.balloons.filter(b => b.popped).length === 4 && G.bonus.balloons.filter(b => b.g.visible).length === 4, 'os balões estourados somem e os outros continuam flutuando');
+check(ate(() => G.bonus.done, 60 * 35) && !G.bonus.on && G.bonus.popped === G.BON.n, 'sem ninguém apertar, o bônus termina sozinho com todos os balões estourados');
+check((frames - fb0) / 60 < 30, 'do aviso ao fim a fase leva menos de 30 segundos (' + ((frames - fb0) / 60).toFixed(1) + ' s)');
+check(G.cur === 5 && G.state === 'play', 'o bônus não perde nem avança nenhuma letra');
+
 const toastAntes = els.toast.textContent;
 press(['ShiftLeft', 'KeyN'], 150);
 check(G.cur === 5 && G.state === 'play' && !G.fin.unlocked, 'atalho de emergência não vale no bloco final');
@@ -198,6 +307,7 @@ step(60); key('keydown', 'KeyR');
 check(G.state === 'countdown', 'R reinicia o jogo depois da revelação (sem pedir o código de novo)');
 step(200);
 check(G.state === 'play' && G.cur === 0, 'o jogo reiniciado volta a jogar');
+check(!G.pistas.done && !G.pistas.on && !G.pistas.pending && !G.bonus.done && !G.bonus.on && !G.bonus.pending, 'ao reiniciar, as pistas e o bônus voltam ao começo');
 
 // atalho de emergência (jogo real): Shift esquerdo + N por 2 s
 press(['ShiftLeft', 'KeyN'], 90); step(2);
@@ -209,8 +319,14 @@ check(G.cur === 1 && G.blocks[0].revealed, 'segurar Shift esquerdo + N por 2 s p
 check(els.toast.textContent === toastAntes, 'o atalho de emergência não mostra aviso na tela');
 press(['ShiftLeft', 'KeyN'], 400); step(2);
 check(G.cur === 2, 'segurar sem soltar pula uma fase só (precisa soltar para repetir)');
+check(G.pistas.pending || G.pistas.on, 'depois da letra E vêm as pistas (mesmo sem ninguém jogar)');
+press(['ShiftLeft', 'KeyN'], 130); step(2);
+check(G.cur === 2 && !G.pistas.pending && (G.pistas.done || G.pistas.ph === 'merge'), 'o atalho de emergência também pula as pistas, sem avançar a fase');
+ate(() => !G.pistas.on, 200);
 for (let i = 0; i < 3; i++) { press(['ShiftLeft', 'KeyN'], 130); step(2); }
-check(G.cur === 5 && G.state === 'play', 'pula até o bloco final');
+check(G.cur === 5 && G.state === 'play' && G.bonus.pending, 'pula até a última letra; vem o bônus da irmã mais velha');
+press(['ShiftLeft', 'KeyN'], 130); step(2);
+check(G.cur === 5 && G.bonus.done && !G.bonus.pending && !G.bonus.on, 'o atalho de emergência também pula o bônus');
 press(['ShiftLeft', 'KeyN'], 130); step(2);
 check(G.cur === 5 && G.state === 'play', 'no bloco final o atalho já não pula');
 
@@ -219,6 +335,42 @@ els.rehearsal.listeners.click();
 check(G.state === 'lobby' && ['o', 'a'].includes(G.SECRET), 'botão de ensaio continua funcionando');
 step(200); key('keydown', 'KeyN'); key('keyup', 'KeyN');
 check(G.state === 'play' && G.cur === 1, 'no ensaio a tecla N pula a fase na hora');
+
+// ensaio com as novidades: N pula as pistas e o bônus; sem apertar nada o bônus termina sozinho
+const tN = () => { key('keydown', 'KeyN'); key('keyup', 'KeyN'); step(2); };
+tN(); check(G.cur === 2 && G.pistas.pending, 'ensaio: depois da letra E vêm as pistas');
+tN(); check(G.cur === 2 && G.pistas.done && !G.pistas.pending, 'ensaio: N pula as pistas');
+tN(); tN(); tN(); check(G.cur === 5 && G.bonus.pending, 'ensaio: depois da última letra vem o bônus');
+check(ate(() => G.bonus.on, 400), 'ensaio: o bônus começa');
+const fbE = frames;
+check(ate(() => G.bonus.done, 60 * 35) && G.bonus.popped === G.BON.n && (frames - fbE) / 60 < 30, 'ensaio: sem apertar nada o bônus termina sozinho em menos de 30 s (' + ((frames - fbE) / 60).toFixed(1) + ' s)');
+check(ate(() => G.blocks[5].active, 5), 'ensaio: terminado o bônus o último bloco fica ativo');
+
+// chaves das novidades: com cada uma desligada o jogo volta ao fluxo anterior
+let variante = 0;
+async function jogoComChaves(chaves) {
+  const arq = path.join(cache, 'game-chaves.mjs'); await empacotar('development', arq, chaves);
+  await import(pathToFileURL(arq).href + '?v=' + (++variante));            // a "?v=" faz cada import ser uma cópia nova do jogo
+  const g = win.__game, passo = n => { for (let i = 0; i < n; i++) { g.update(dt); g.frame(dt); } };
+  els.rehearsal.listeners.click();
+  key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
+  passo(200);
+  let pistas = false, bonus = false;
+  for (let i = 0; i < 5; i++) {
+    g.skip(); passo(2);
+    if (g.pistas.pending) { pistas = true; g.skip(); passo(2); }
+    if (g.bonus.pending) { bonus = true; g.skip(); passo(2); }
+  }
+  passo(5);
+  return { g, pistas, bonus, cur: g.cur, final: g.blocks[5].active, naTela: g.pistas.on || g.bonus.on };
+}
+const semNada = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false });
+check(!semNada.pistas && !semNada.bonus && semNada.cur === 5 && semNada.final && !semNada.naTela, 'com as duas chaves desligadas o jogo volta ao fluxo anterior (5 fases e bloco final direto)');
+check(semNada.g.lanes[0].hz.length === 0 && semNada.g.solids.length === G.solids.length - 10, 'com PISTAS_LIGADAS desligada as pistas nem são construídas');
+const soBonus = await jogoComChaves({ PISTAS_LIGADAS: false });
+check(!soBonus.pistas && soBonus.bonus && soBonus.cur === 5 && soBonus.final, 'só PISTAS_LIGADAS desligada: o bônus continua e as pistas somem');
+const soPistas = await jogoComChaves({ BONUS_LIGADO: false });
+check(soPistas.pistas && !soPistas.bonus && soPistas.cur === 5 && soPistas.final, 'só BONUS_LIGADO desligada: as pistas continuam e o bônus some');
 
 check(chamadas.length === chamadasNoLogin, 'depois do login o jogo não faz nenhuma chamada de rede');
 check(toquesStorage === 0 && escritasCookie === 0, 'nada é gravado em localStorage, sessionStorage nem cookie');

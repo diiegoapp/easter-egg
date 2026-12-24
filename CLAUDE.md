@@ -16,6 +16,17 @@ O código não é de uso único (pode ser digitado de novo se a página recarreg
 e sem internet). Nele (`import.meta.env.MODE === 'single'`) vale a tela antiga: o sexo é digitado duas vezes
 por um convidado, e fica só na memória da aba.
 
+**Novidades no meio do jogo** (cada uma tem uma constante no topo de `src/main.js`, logo depois de `ZS`, para desligar e voltar ao fluxo antigo):
+- `PISTAS_LIGADAS`: **pistas em tela dividida** entre as fases 2 e 3 (letra E revelada). Papai (tecnologia) à esquerda, Mamãe
+  (administração) à direita, duas câmeras extras (`camL`/`camR`) desenhadas com scissor/viewport; pistas longe do mundo
+  principal (x = ±150). Sem game over: quem cai volta ao último ponto de retorno; quem chega primeiro segura ○ no círculo e
+  deixa os obstáculos do outro mais lentos; quando os dois chegam as telas se juntam. Com a tela dividida o mapa de sombras
+  do sol cai de 2048 para 1024 (`shadowRes`) e a decoração das pistas é fundida em poucas malhas e não projeta sombra, por fps.
+- `BONUS_LIGADO`: **fase bônus da irmã mais velha** depois da fase 5 e antes do bloco final: só o ✕ (botão 0 de qualquer
+  controle, Espaço ou Enter) estoura 8 balões que prendem o último bloco; impossível perder, termina sozinha em 30 s.
+- `debugSkip` e o atalho de emergência também pulam as pistas e o bônus. Os testes cobrem as duas novidades e cada constante
+  desligada (`jogoComChaves` em `tests/simulate.mjs`).
+
 A festa é no **domingo, 27/12/2026**. Produção: https://easteregg.datrym.com; homologação: https://hmg-easteregg.datrym.com
 (Coolify + Cloudflare). Veja "Fluxo de branches e ambientes" abaixo.
 
@@ -78,6 +89,10 @@ window.__game = {
   plates,    // botões da fase 1
   scene,     // THREE.Scene
   camera,    // THREE.Camera
+  pistas, lanes, LANE,   // pistas em tela dividida (estado, pistas de cada jogador, medidas)
+  bonus, BON,            // fase bônus da irmã mais velha (estado e parâmetros)
+  keys, update, frame, renderFrame,   // entrada, passo fixo, quadro e desenho (já usados pelos testes)
+  get SECRET() { return SECRET; }, get NOME() { return NOME; }, get revealed() { return revealed; },
   get state() { return state; },
   get cur()   { return cur; },
   skip: debugSkip   // pula a fase atual (só modo ensaio)

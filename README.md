@@ -3,6 +3,26 @@
 Jogo cooperativo 3D para 2 jogadores (2 controles USB ou teclado). Cinco fases de desafio, cada uma libera
 uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é no **domingo, 27/12/2026**.
 
+## O fluxo do jogo
+
+Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Duas novidades entram no meio:
+
+1. **Pistas em tela dividida** (depois da fase 2, quando a letra E é revelada): Papai (pista da tecnologia: bugs, cabos
+   e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista da administração: carimbos gigantes, pilhas de
+   papel, clipes rolando e o ponteiro do "prazo") à direita, cada um com a sua câmera e sem limite de tempo. Ninguém
+   perde: quem cai volta ao último ponto de retorno (a faixa no chão a cada 40 m). Quem chegar primeiro segura **○** no
+   círculo para deixar os obstáculos do outro mais lentos. Quando os dois chegam, as telas se juntam e o jogo segue
+   na fase 3.
+2. **Fase bônus da irmã mais velha** (depois da fase 5, antes do bloco final): "Agora é a vez da irmã mais velha!".
+   Um controle, só o botão **✕** (qualquer controle ligado, ou Espaço/Enter), estoura os balões que prendem o último
+   bloco. Não dá para perder: se ninguém apertar nada, termina sozinha em 30 s.
+
+**Para desligar** qualquer uma e voltar ao fluxo anterior, mude a constante no topo de `src/main.js` (logo depois de
+`ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas) e/ou `BONUS_LIGADO = false` (sem o bônus). Com a
+constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD,
+1366x768: ~45-50 fps nas pistas contra ~58 no jogo normal; as sombras usam um mapa menor enquanto as telas estão
+divididas).
+
 ## Como o segredo funciona
 
 1. Quem sabe o sexo abre **`/segredo`** no celular (https://easteregg.datrym.com/segredo), toca em MENINO ou
@@ -104,7 +124,8 @@ com aprovação explícita (detalhes no CLAUDE.md).
   pula a fase atual.
 - **Atalho de emergência (jogo real):** segurar **Shift esquerdo + N por 2 segundos** pula a fase atual, sem aviso na
   tela. Não vale no bloco final nem na revelação. Para repetir, solte as teclas e segure de novo.
-- No `npm run dev`, o console do navegador tem `window.__game` (jogadores, blocos, fase atual, etc.).
+- No `npm run dev`, o console do navegador tem `window.__game` (jogadores, blocos, fase atual, etc., além de `pistas`, `lanes`,
+  `LANE`, `bonus`, `BON` e `renderFrame` das novidades). `__game.skip()` e a tecla N do ensaio também pulam as pistas e o bônus.
   Exemplos: `__game.players[0].x = 0`, `__game.skip()`.
 - Constantes de física e dificuldade ficam no topo de `src/main.js`: `GRAV`, `JUMP`, `SPEED`, `LEASH`,
   e `ZS` (início de cada fase). A sequência da fase 5 é `genSeq(5)`.
