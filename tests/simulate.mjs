@@ -47,7 +47,7 @@ const mkEl = () => {
 };
 const els = {};
 const ctx2d = new Proxy({}, {
-  get: (t, k) => (k in t ? t[k] : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}),
+  get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient') ? () => ({ addColorStop() {} }) : () => {}),
   set: (t, k, v) => { t[k] = v; return true; }
 });
 const win = { listeners: {}, innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
@@ -577,6 +577,28 @@ const semGente = await jogoComChaves({ PERSONAGENS_LIGADOS: false });
 check(!semGente.g.players[0].o.human && !!semGente.g.players[0].o.footL && !semGente.g.bonus.char.human && !!semGente.g.bonus.char.legL && semGente.cur === 5 && semGente.ovo, 'com PERSONAGENS_LIGADOS desligada voltam os bonequinhos de antes e o jogo segue igual (pistas, bônus e ovo)');
 const tudoOff4 = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false, CHAVES_LIGADAS: false, PERSONAGENS_LIGADOS: false });
 check(!tudoOff4.g.players[0].o.human && tudoOff4.cur === 5 && tudoOff4.final && !tudoOff4.naTela, 'com todas as chaves desligadas o jogo é o de antes das novidades');
+
+// cenário de entardecer (ENTARDECER_LIGADO): vem desligado por causa do fps; ligado muda só o fundo, as luzes e a silhueta da cidade
+const temCidade = g => g.scene.children.some(c => c.userData && c.userData.skyline);
+check(!temCidade(G) && G.scene.fog.color.getHex() === 0xd4efff, 'ENTARDECER_LIGADO vem desligada: céu claro e nenhuma silhueta de cidade na cena');
+{
+  const ent = await jogoComChaves({ ENTARDECER_LIGADO: true });
+  const g = ent.g;
+  check(temCidade(g) && g.scene.fog.color.getHex() === 0xf2a572 && g.scene.background && g.scene.background.isTexture, 'ENTARDECER_LIGADO: céu em degradê, névoa quente e a silhueta da cidade entram na cena');
+  const cid = g.scene.children.find(c => c.userData && c.userData.skyline);
+  check(cid.geometry.attributes.position.count > 5000 && cid.material.vertexColors === true && cid.material.fog === false && g.scene.children.filter(c => c.isSprite && c.renderOrder === -1).length === 4, 'a cidade é uma malha só (prédios, janelas e neon) mais um brilho de sol baixo em cada mundo (' + cid.geometry.attributes.position.count + ' vértices)');
+  const xs = new THREE.Box3().setFromObject(cid);
+  check(xs.min.x < -700 && xs.max.x > 700 && xs.max.z < -300, 'a cidade cobre o fundo do mundo, das pistas (x = ±150) e da fase da Sofia, sempre atrás do jogo');
+  let ok = true; for (const [pos, alvo] of [[[0, 6, 14], [0, 2, 0]], [[0, 30, 5], [0, 0, 0]], [[0, 2, 0], [0, 90, -1]], [[-150, 6, 14], [-150, 2, 0]], [[420, 5, 10], [420, 2, 0]]]) {
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500); cam.position.set(...pos); cam.lookAt(...alvo); cam.updateMatrixWorld(true);
+    g.renderFrame(); g.scene.background.offset.set(0, 0);
+    for (let i = 0; i < 2; i++) { g.camera.position.copy(cam.position); g.camera.quaternion.copy(cam.quaternion); g.camera.updateMatrixWorld(true); g.renderFrame(); }
+    const o = g.scene.background.offset, r = g.scene.background.repeat; if (![o.x, o.y, r.x, r.y].every(Number.isFinite)) ok = false;
+  }
+  check(ok, 'o céu acompanha o horizonte de qualquer câmera (de cima, de baixo, nas pistas e na fase da Sofia) sem valores inválidos');
+  check(ent.cur === 5 && ent.final && ent.pistas && ent.bonus && ent.ovo && ent.g.players[0].o.human, 'com o entardecer ligado o jogo é o mesmo: pistas, bônus, ovo e bloco final');
+  check(Number.isFinite(g.scene.background.offset.y) && g.scene.children.length > G.scene.children.length, 'o entardecer só acrescenta cenário (a cidade e os brilhos), não tira nada do jogo');
+}
 
 // jogador de verdade no bônus: analógico sempre para frente e ✕ na frente dos obstáculos; o percurso dura de 45 a 60 s
 {

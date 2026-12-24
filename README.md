@@ -40,7 +40,13 @@ Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Cinco novidades entram
    jeans. **Mamãe** (Jéssica): cabelo cacheado (3A-3B) castanho com luzes douradas, pele morena clara a média de fundo dourado, blazer roxo e calça. **Sofia** (11 anos,
    menor que os pais): cabelo castanho-escuro em rabo de cavalo, pele morena clara, uniforme de vôlei. A pele tem um pouco de luz própria para o cenário não mudar o tom.
    Física, colisão e controles não mudam. Desligada, voltam os bonequinhos de antes.
-5. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
+5. **Cenário de entardecer** (`ENTARDECER_LIGADO`, **vem desligada**): céu em degradê (azul-violeta no alto, laranja e dourado no horizonte, com o brilho do sol baixo), névoa e
+   luzes quentes, mar violeta, nuvens douradas, silhueta de cidade ao fundo (duas fileiras de prédios com janelas acesas e detalhes de neon) atrás do mundo principal, das pistas
+   e da fase da Sofia. Só muda o fundo e as cores das luzes: placas, obstáculos, chaves e ovo continuam legíveis, o ovo e as chaves seguem sem azul nem rosa, e a pele dos
+   personagens não muda de tom. **Por que vem desligada:** a regra era deixá-la desligada se o fps da tela dividida ficasse abaixo de 40. Na máquina de desenvolvimento (Intel UHD,
+   1366x768, ocupada com outros programas) a tela dividida ficou em ~21-24 fps já **antes** das novidades (a versão anterior, sem nada disto, mede ~22-24) e o entardecer custa só
+   ~1-3 fps a mais; em máquina livre a tela dividida chegava a ~44 fps. Para ligar: `ENTARDECER_LIGADO = true` e gere o build de novo.
+6. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
    o nome do bebê entra como o maior elemento da tela, com "Papai e Mamãe, vocês conseguiram!" numa linha só dela,
    centralizada logo abaixo do nome; mais uns 6 s e o letreiro sobe e encolhe (no topo o nome também
    é maior que o sexo). Um nome de 24 letras sempre cabe na largura da tela. Vale também no build offline.
@@ -50,7 +56,7 @@ visão da câmera (acontecia quando um jogador corria na frente do outro e a câ
 e os jogadores, nem depois de reiniciar com **R** (`placaGuard` em `src/main.js`).
 
 **Para desligar** qualquer uma e voltar ao fluxo anterior, mude a constante no topo de `src/main.js` (logo depois de
-`ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas), `BONUS_LIGADO = false` (sem o bônus) e/ou `CHAVES_LIGADAS = false` (sem as chaves e o ovo: volta o cubo do bloco final) e/ou `PERSONAGENS_LIGADOS = false` (voltam os bonequinhos de antes). Com a
+`ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas), `BONUS_LIGADO = false` (sem o bônus) e/ou `CHAVES_LIGADAS = false` (sem as chaves e o ovo: volta o cubo do bloco final) e/ou `PERSONAGENS_LIGADOS = false` (voltam os bonequinhos de antes) e/ou `ENTARDECER_LIGADO = true` (liga o cenário de entardecer, que vem desligado). Com a
 constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD, em 24/12/2026, com a máquina de desenvolvimento
 ocupada: o jogo normal fica em ~40 fps em 1366x768 e ~39 em 1920x1080, igual à versão anterior; as sombras usam um mapa
 menor enquanto as telas estão divididas). A fase da Sofia (uma câmera só) mede ~50-60 fps em 1366x768 e ~44-54 fps em 1920x1080.

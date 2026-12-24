@@ -58,6 +58,7 @@ const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entr
 const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
 const CHAVES_LIGADAS = true;   // três chaves (Papai, Mamãe, Sofia) abrem o ovo dourado, que substitui o último bloco
 const PERSONAGENS_LIGADOS = true;   // Papai, Mamãe e Sofia com proporção, rosto e animações de gente (desligada: os bonequinhos de antes)
+const ENTARDECER_LIGADO = false;    // céu de entardecer, luz quente, silhueta de cidade e neon (desligada: o céu claro de antes). Vem DESLIGADA: fps da tela dividida abaixo de 40 (ver README)
 // Dados da Sofia (11 anos): gosta de vôlei e música; rabo de cavalo; uniforme de vôlei com joelheiras e fone no pescoço.
 // (Só esse tema está desenhado; o número da camisa vem da idade, que também ajusta o ritmo: até 7 anos mais devagar, 11 é o normal.)
 const SOFIA = { nome: 'Sofia', idade: 11, gosta: 'vôlei e música', cabelo: 'rabo de cavalo', roupa: 'uniforme de vôlei, joelheiras e fone no pescoço' };
@@ -94,11 +95,15 @@ function gradTex(stops) {
   g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
   return new THREE.CanvasTexture(c);
 }
-scene.background = gradTex([[0, '#74c3ff'], [0.55, '#cdeeff'], [1, '#fff1de']]);
-scene.fog = new THREE.Fog(0xd4efff, 55, 240);
+// entardecer: o degradê tem o horizonte no meio (t = 0,5) e é deslocado a cada quadro para o horizonte real (ceuPara)
+scene.background = ENTARDECER_LIGADO
+  ? gradTex([[0, '#1b2262'], [0.18, '#2d3580'], [0.32, '#4b3f8c'], [0.4, '#76507a'], [0.44, '#a85d55'], [0.48, '#e0743f'], [0.52, '#ff9d4a'], [0.57, '#ffc477'], [0.65, '#ffd9a0'], [1, '#ffd9a0']])
+  : gradTex([[0, '#74c3ff'], [0.55, '#cdeeff'], [1, '#fff1de']]);
+scene.fog = new THREE.Fog(ENTARDECER_LIGADO ? 0xf2a572 : 0xd4efff, 55, 240);
+const HEMI_COR = ENTARDECER_LIGADO ? 0xffdcc0 : 0xffffff, HEMI_I = ENTARDECER_LIGADO ? 0.66 : 0.62, SUN_I = ENTARDECER_LIGADO ? 0.62 : 0.55;
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0xa9b6d6, 0.62);
-const sun = new THREE.DirectionalLight(0xfff0d8, 0.55);
+const hemi = new THREE.HemisphereLight(HEMI_COR, ENTARDECER_LIGADO ? 0x7d68ae : 0xa9b6d6, HEMI_I);
+const sun = new THREE.DirectionalLight(ENTARDECER_LIGADO ? 0xffb070 : 0xfff0d8, SUN_I);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
 Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 140 });
 scene.add(hemi, sun, sun.target);
@@ -353,7 +358,7 @@ function buildWorld() {
     g.position.set(sx * (15 + (k * 7) % 14), 2 + (k * 3) % 8, 4 - k * 8.4);
     g.userData = { ph: k * 1.3, base: g.position.y }; scene.add(g); decor.push(g);
   }
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
+  const cloudMat = new THREE.MeshLambertMaterial({ color: ENTARDECER_LIGADO ? 0xfff0e0 : 0xffffff, emissive: new THREE.Color(ENTARDECER_LIGADO ? 0xb4806c : 0x9fb4d0) });
   for (let k = 0; k < 34; k++) {
     const g = new THREE.Group(), n = 3 + (k % 3);
     for (let j = 0; j < n; j++) {
@@ -364,7 +369,7 @@ function buildWorld() {
     g.position.set(sx * (22 + (k * 11) % 34), -4 + (k * 5) % 16 - (k % 4 === 0 ? 8 : 0), 20 - k * 7);
     g.userData = { sp: 0.3 + (k % 5) * 0.12, base: g.position.x }; scene.add(g); decor.push(g);
   }
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ color: 0xeaf6ff }));
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ color: ENTARDECER_LIGADO ? 0x84559a : 0xeaf6ff }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -18; scene.add(sea);
 }
 function solidHalfW(z) { return z < -112 && z > -144 ? 9 : z < -176 ? 14 : 12; }
@@ -934,7 +939,7 @@ function resetGame(next) {
   elev.h = 0; simon.state = 'wait'; simon.seq = []; simon.k = 0; simon.idx = 0;
   fin.unlocked = false; fin.charge = 0; fin.bonk = [-1e9, -1e9]; fin.hb = 0; fin.circles.forEach(c => { c.mesh.visible = c.rim.visible = false; });
   pads.forEach(p => { p.glow = 0; });
-  PA.life.fill(0); hemi.color.set(0xffffff);
+  PA.life.fill(0); hemi.color.set(HEMI_COR);
   novidadesReset();
   players.forEach((p, i) => {
     p.x = i ? 2 : -2; p.y = 0; p.z = -2; p.vx = p.vy = p.vz = 0; p.ground = null; p.stun = 0; p.invul = 0; p.flat = 0; p.cel = 0;
@@ -2581,12 +2586,54 @@ function novidadesReset() {                              // resetGame (R depois 
 }
 
 /* ---- desenho: jogo normal = 1 câmera; pistas = 2 câmeras lado a lado; transição = 3 áreas (as telas se abrem/juntam) ---- */
+
+/* =========================================================
+   ENTARDECER (ENTARDECER_LIGADO): céu em degradê com o brilho no horizonte, luz quente, silhueta de cidade ao fundo e detalhes de neon.
+   Só muda a cena de fundo e as cores das luzes; placas, obstáculos e física ficam como estavam. Sem rosa nem azul no ovo e nas chaves
+   (o ovo e as chaves são ouro, cobre e prata); a pele dos personagens tem luz própria e não muda de tom com a luz laranja.
+   ========================================================= */
+function buildSkyline() {
+  if (!ENTARDECER_LIGADO) return;
+  const rnd = (() => { let q = 99; return () => (q = (q * 1664525 + 1013904223) % 4294967296) / 4294967296; })();
+  const geos = [], cor = (geo, hex) => { const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geos.push(geo); };
+  const Y0 = -18, NEON = ['#35e6ff', '#ff9a2e', '#9dff4f', '#a77bff', '#ffd23f'], JAN = ['#ffd27a', '#fff0b0', '#7ff0ff'];
+  const fileira = (z, x0, x1, hMin, hMax, tom, luz) => {
+    for (let x = x0; x < x1;) {
+      const w = 9 + rnd() * 16, h = hMin + rnd() * (hMax - hMin), zf = z + 6.05;
+      cor(new THREE.BoxGeometry(w, h, 12).translate(x + w / 2, Y0 + h / 2, z), tom(rnd()));
+      if (luz) {
+        const cols = Math.max(1, Math.floor((w - 2) / 2.8)), rows = Math.min(11, Math.floor((h - 6) / 3.6));
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (rnd() < 0.32) cor(new THREE.PlaneGeometry(1.1, 1.6).translate(x + 1.2 + c * 2.8 + (w - 2 - cols * 2.8) / 2 + 1.4, Y0 + 4 + r * 3.6, zf), JAN[Math.floor(rnd() * JAN.length)]);
+        if (rnd() < 0.4) cor(new THREE.PlaneGeometry(w * 0.82, 0.55).translate(x + w / 2, Y0 + h - 1.3, zf + 0.02), NEON[Math.floor(rnd() * NEON.length)]);          // faixa de neon no topo
+        if (rnd() < 0.14) cor(new THREE.PlaneGeometry(0.9, h * 0.45).translate(x + w - 1.3, Y0 + h * 0.6, zf + 0.02), NEON[Math.floor(rnd() * NEON.length)]);        // letreiro vertical de neon
+        if (rnd() < 0.18) cor(new THREE.BoxGeometry(0.5, 9, 0.5).translate(x + w / 2, Y0 + h + 4.5, z), '#241a4a');                                                // antena
+      }
+      x += w + rnd() * 2;
+    }
+  };
+  fileira(-376, -840, 840, 34, 95, u => new THREE.Color('#5a4585').lerp(new THREE.Color('#6b4f8a'), u), false);                  // fileira de trás: mais clara, enevoada
+  fileira(-345, -840, 840, 16, 52, u => new THREE.Color('#251b4b').lerp(new THREE.Color('#33265f'), u), true);                   // fileira da frente: silhueta escura com janelas e neon
+  const m = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(geos), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  geos.forEach(q => q.dispose()); m.frustumCulled = false; m.userData.skyline = true; scene.add(m);
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);      // brilho do sol baixo atrás da cidade, um para cada mundo
+  gr.addColorStop(0, 'rgba(255,236,170,1)'); gr.addColorStop(0.25, 'rgba(255,190,100,.75)'); gr.addColorStop(0.6, 'rgba(255,140,70,.25)'); gr.addColorStop(1, 'rgba(255,120,60,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const sm = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+  [-150, 0, 150, BON.x0].forEach(x => { const s = new THREE.Sprite(sm); s.scale.set(300, 300, 1); s.position.set(x, 8, -392); s.renderOrder = -1; scene.add(s); });
+}
+const _horiz = new THREE.Vector3();
+function ceuPara(cam) {                                   // o brilho do pôr do sol fica sempre no horizonte, qualquer que seja a inclinação da câmera
+  if (!ENTARDECER_LIGADO) return;
+  cam.getWorldDirection(_horiz); _horiz.y = 0; if (_horiz.lengthSq() < 1e-6) _horiz.set(0, 0, -1);
+  _horiz.normalize().multiplyScalar(2000).add(cam.position); _horiz.y = cam.position.y; _horiz.project(cam);
+  const yh = clamp((1 - _horiz.y) / 2, -0.6, 1.6), k = 1.5;
+  scene.background.repeat.set(1, k); scene.background.offset.set(0, 0.5 - k * (1 - yh));
+}
 function paneRender(cam, x, w, H, foco) {
   if (w < 2) return;
   cam.aspect = w / H; cam.updateProjectionMatrix();
   renderer.setViewport(x, 0, w, H); renderer.setScissor(x, 0, w, H);
   sun.position.set(foco.x + 20, 42, foco.z + 16); sun.target.position.set(foco.x, 0, foco.z);     // a sombra do sol acompanha quem aparece nessa área
-  renderer.render(scene, cam);
+  ceuPara(cam); renderer.render(scene, cam);
 }
 /* com a tela dividida o sol desenha o mapa de sombras uma vez por área: um mapa menor mantém o fps (medido: 36 -> 44 fps numa placa integrada) */
 function shadowRes(n) {
@@ -2600,7 +2647,7 @@ function renderFrame() {
   if (k >= 1) {
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
     camera.aspect = W / H; camera.updateProjectionMatrix();
-    renderer.render(scene, camera); return;
+    ceuPara(camera); renderer.render(scene, camera); return;
   }
   renderer.setScissorTest(true);
   const lado = (1 - k) * W / 2, a = players[0], b = players[1];
@@ -2722,8 +2769,8 @@ function frame(dt) {
   fin.beam.material.opacity = state === 'reveal' && revealed ? Math.max(0, 0.5 - (rt - 1) * 0.25) : charge * 0.5 * (0.85 + 0.15 * Math.sin(T * 30));
   fin.beam.scale.set(1 + charge * 0.8, 1, 1 + charge * 0.8);
   glow.position.set(b5.x, b5.y + 1, b5.z); glow.intensity = charge * 2.2 * (0.8 + 0.2 * Math.sin(T * 25));
-  hemi.intensity = 0.62 * (1 - 0.45 * charge);
-  sun.intensity = 0.55 * (1 - 0.45 * charge);
+  hemi.intensity = HEMI_I * (1 - 0.45 * charge);
+  sun.intensity = SUN_I * (1 - 0.45 * charge);
   $('vig').style.opacity = String(state === 'reveal' && revealed ? 0 : charge * 0.85);
   $('flash').style.opacity = String(flash);
   /* decoração viva */
@@ -2906,6 +2953,7 @@ buildWorld();
 buildPistas();
 buildBonus();
 buildOvo();
+buildSkyline();
 snapCamera();
 buildSlots();
 let acc = 0;
