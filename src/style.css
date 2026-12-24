@@ -87,6 +87,12 @@
   #aviso.on{opacity:1;transform:translate(-50%,-50%) scale(1);}
   #aviso.mini{top:27%;padding:8px 24px;font-size:clamp(20px,2.8vw,40px);}
   #keys.oculto{display:none;}
+  /* progresso da Sofia no percurso do bônus */
+  #sprog{position:absolute;left:50%;bottom:calc(26px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;align-items:center;gap:12px;pointer-events:none;}
+  #sprog.on{display:flex;}
+  #sprog b{padding:4px 16px;border-radius:999px;background:#e84393;color:#fff;font-size:clamp(13px,1.5vw,20px);box-shadow:0 3px 0 rgba(0,0,0,.2);}
+  #sprog .pgs{width:min(46vw,520px);height:12px;border-radius:999px;background:rgba(255,255,255,.6);box-shadow:0 0 0 2px rgba(20,20,45,.25);overflow:hidden;}
+  #sprog .pgs i{display:block;height:100%;width:0;border-radius:999px;background:#e84393;transition:width .2s linear;}
 
   /* ---------- lobby / contagem ---------- */
   #lobby{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;padding:16px;}
@@ -114,11 +120,17 @@
   #banner{position:absolute;left:0;right:0;top:20%;text-align:center;pointer-events:none;color:#fff;opacity:0;
     transform:scale(.3);transform-origin:50% 0;transition:opacity .5s,top .9s ease,transform .9s cubic-bezier(.2,1.2,.4,1);}
   #banner.on{opacity:1;transform:scale(1);}
-  #banner .b1{font-size:clamp(26px,5vw,64px);font-weight:600;text-shadow:0 4px 0 rgba(0,0,0,.3);}
+  /* revelação em dois tempos: (1) "É um menino!" grande; (2) classe .nome: o sexo encolhe e o nome entra como o maior elemento */
+  #banner .b1{font-size:clamp(26px,5vw,64px);font-weight:600;text-shadow:0 4px 0 rgba(0,0,0,.3);transition:font-size .8s ease;}
   #banner .b2{font-size:clamp(64px,15vw,200px);font-weight:700;line-height:1;color:var(--res,#4aa3ff);
-    -webkit-text-stroke:clamp(4px,.8vw,10px) #fff;paint-order:stroke fill;text-shadow:0 10px 0 rgba(0,0,0,.25);}
-  #banner .bn{white-space:nowrap;font-size:clamp(40px,8vw,112px);font-weight:700;line-height:1.1;color:#fff;-webkit-text-stroke:clamp(5px,.7vw,9px) var(--res,#4aa3ff);paint-order:stroke fill;text-shadow:0 6px 0 rgba(0,0,0,.2);}
-  #banner .b3{display:inline-block;margin-top:12px;padding:6px 22px;border-radius:999px;background:rgba(20,20,45,.72);font-size:clamp(16px,2.2vw,28px);font-weight:600;}
+    -webkit-text-stroke:clamp(4px,.8vw,10px) #fff;paint-order:stroke fill;text-shadow:0 10px 0 rgba(0,0,0,.25);transition:font-size .8s ease;}
+  #banner .bn{display:inline-block;white-space:nowrap;font-size:clamp(56px,16vw,250px);font-weight:700;line-height:1.15;color:#fff;-webkit-text-stroke:clamp(5px,.7vw,10px) var(--res,#4aa3ff);paint-order:stroke fill;text-shadow:0 8px 0 rgba(0,0,0,.22);
+    max-height:0;opacity:0;overflow:hidden;transform:scale(.5);transform-origin:50% 0;transition:max-height .8s ease,opacity .6s ease .2s,transform .8s cubic-bezier(.2,1.2,.4,1);}
+  #banner .b3{display:inline-block;margin-top:12px;padding:6px 22px;border-radius:999px;background:rgba(20,20,45,.72);font-size:clamp(16px,2.2vw,28px);font-weight:600;opacity:0;transition:opacity .6s ease .5s;}
+  #banner.nome .b1{font-size:min(clamp(16px,2.2vw,30px),calc(var(--fn,999px)*.35));}
+  #banner.nome .b2{font-size:min(clamp(30px,4.4vw,62px),calc(var(--fn,999px)*.6));}
+  #banner.nome .bn{max-height:1.5em;opacity:1;overflow:visible;transform:scale(1);}
+  #banner.nome .b3{opacity:1;}
   /* depois de alguns segundos o letreiro sobe e encolhe para mostrar vocês dois comemorando */
   #banner.on.mini{top:calc(clamp(36px,4.6vw,60px) + 26px);transform:scale(.5);}
   #toast{position:absolute;left:50%;bottom:calc(60px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);

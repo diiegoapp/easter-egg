@@ -5,23 +5,33 @@ uma letra (M, E, N, I, N) e o final revela o sexo do bebê (O ou A). A festa é 
 
 ## O fluxo do jogo
 
-Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Duas novidades entram no meio:
+Letras M-E-N-I-N, uma por fase, e o bloco final (O ou A). Três novidades entram no meio:
 
 1. **Pistas em tela dividida** (depois da fase 2, quando a letra E é revelada): Papai (pista da tecnologia: bugs, cabos
-   e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista da administração: carimbos gigantes, pilhas de
-   papel, clipes rolando e o ponteiro do "prazo") à direita, cada um com a sua câmera e sem limite de tempo. Ninguém
+   e telas azuis caindo com sombra de aviso) à esquerda e Mamãe (pista da **assistência à presidência**: carimbos
+   "URGENTE" e canetas de assinatura gigantes, pastas "Para assinar", malas de viagem do presidente rolando e o relógio
+   "O presidente chega em 5 minutos", em meio a telefones tocando, agenda lotada e sala de reunião) à direita, cada um com a sua câmera e sem limite de tempo. Ninguém
    perde: quem cai volta ao último ponto de retorno (a faixa no chão a cada 40 m). Quem chegar primeiro segura **○** no
    círculo para deixar os obstáculos do outro mais lentos. Quando os dois chegam, as telas se juntam e o jogo segue
    na fase 3.
-2. **Fase bônus da irmã mais velha** (depois da fase 5, antes do bloco final): "Agora é a vez da irmã mais velha!".
-   Um controle, só o botão **✕** (qualquer controle ligado, ou Espaço/Enter), estoura os balões que prendem o último
-   bloco. Não dá para perder: se ninguém apertar nada, termina sozinha em 30 s.
+2. **Fase bônus da Sofia** (depois da fase 5, antes do bloco final): "Agora é a vez da Sofia, a irmã mais velha!".
+   Papai e Mamãe saem de cena e a Sofia, com avatar e cenário próprios (mundo de brinquedos), corre um percurso de
+   45 a 60 s, em tela cheia, desviando de blocos de montar, bolas quicando, piões e bambolês. O **analógico** anda e o
+   **✕** pula (qualquer controle ligado; no teclado, setas/WASD e Espaço/Enter). Não há buracos e não dá para perder:
+   bater num brinquedo só empurra um pouco. Se ficar 5 s sem comando, ela segue e pula sozinha (e passou de 1 minuto,
+   é levada até o fim). No fim ela estoura com o **✕** os 8 balões que prendem o último bloco (sem apertar, estoura
+   sozinha). Depois Papai e Mamãe voltam para o bloco final. Os dados dela ficam em `SOFIA` (nome, idade, gosto,
+   cabelo, roupa) no topo de `src/main.js`: em branco vale o padrão (mundo de brinquedos, maria-chiquinha e vestido
+   colorido); hoje só o tema de brinquedos está desenhado e a idade define o ritmo (11 anos: 5,6 m/s).
+3. **Revelação com o nome em destaque**: aparece grande "É um menino!" / "É uma menina!"; uns 3 s depois ele encolhe e
+   o nome do bebê entra como o maior elemento da tela; mais uns 6 s e o letreiro sobe e encolhe (no topo o nome também
+   é maior que o sexo). Um nome de 24 letras sempre cabe na largura da tela. Vale também no build offline.
 
 **Para desligar** qualquer uma e voltar ao fluxo anterior, mude a constante no topo de `src/main.js` (logo depois de
 `ZS`) e gere o build de novo: `PISTAS_LIGADAS = false` (sem as pistas) e/ou `BONUS_LIGADO = false` (sem o bônus). Com a
 constante desligada a parte nem é construída. A tela dividida custa mais fps (medido numa placa integrada Intel UHD,
 1366x768: ~45-50 fps nas pistas contra ~58 no jogo normal; as sombras usam um mapa menor enquanto as telas estão
-divididas).
+divididas). A fase da Sofia roda a 60 fps nessa mesma placa, em 1366x768 e em 1920x1080 (uma câmera só).
 
 ## Como o segredo funciona
 

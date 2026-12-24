@@ -55,7 +55,10 @@ const GIRL = ['#ff7eb6', '#ffb3d4', '#ffffff', '#ffe066', '#e84393', '#ffd6e8'];
 const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
 // Novidades: cada uma tem uma chave. Trocando para false o jogo volta à versão anterior, sem mexer em mais nada.
 const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
-const BONUS_LIGADO = true;     // fase bônus da irmã mais velha, depois da memória e antes do bloco final
+const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
+// Dados da Sofia. Campo vazio = padrão: "gosta" vazio -> mundo de brinquedos; "cabelo" e "roupa" vazios -> maria-chiquinha e vestido colorido.
+// (Só o tema padrão está desenhado. A idade ajusta o ritmo da Sofia: até 7 anos mais devagar, 11 anos é o ritmo normal.)
+const SOFIA = { nome: 'Sofia', idade: 11, gosta: '', cabelo: '', roupa: '' };
 const KB = {
   wasd:   { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', jump: 'Space', hold: 'KeyE', label: 'TECLADO 1 (WASD)' },
   arrows: { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', jump: 'Enter', hold: 'ShiftRight', label: 'TECLADO 2 (SETAS)' }
@@ -137,9 +140,10 @@ function makeBoard(title, sub, w, h) {
   const g = c.getContext('2d');
   g.fillStyle = '#fff8e8'; rr(g, 6, 6, c.width - 12, c.height - 12, 34); g.fill();
   g.lineWidth = 10; g.strokeStyle = '#e8a53c'; g.stroke();
+  const fit = (txt, px, wt) => { g.font = wt + ' ' + px + 'px Fredoka, system-ui, sans-serif'; const mw = g.measureText && g.measureText(txt), w0 = mw && mw.width; return w0 && w0 > c.width - 70 ? Math.floor(px * (c.width - 70) / w0) : px; };   // título comprido encolhe até caber na placa
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#2b2540';
-  g.font = '700 58px Fredoka, system-ui, sans-serif'; g.fillText(title, c.width / 2, c.height * 0.38);
-  g.font = '600 38px Fredoka, system-ui, sans-serif'; g.fillStyle = '#6a5f8a'; g.fillText(sub, c.width / 2, c.height * 0.72);
+  g.font = '700 ' + fit(title, 58, 700) + 'px Fredoka, system-ui, sans-serif'; g.fillText(title, c.width / 2, c.height * 0.38);
+  g.font = '600 ' + fit(sub, 38, 600) + 'px Fredoka, system-ui, sans-serif'; g.fillStyle = '#6a5f8a'; g.fillText(sub, c.width / 2, c.height * 0.72);
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI;
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, fog: false, transparent: true, alphaTest: 0.1 }));   // cantos arredondados transparentes (antes saíam pretos)
 }
@@ -156,7 +160,7 @@ const THEME = {
   lav:   { top: '#c4b0ff', side: '#8f7fc9' },
   gate:  { top: '#ffb454', side: '#ff9f2e' },
   tech:  { top: '#22345c', side: '#10182e' },     // pista do Papai (tecnologia)
-  admin: { top: '#fff2d6', side: '#cdb28a' }      // pista da Mamãe (administração)
+  admin: { top: '#f3ead7', side: '#b89a6a' }      // pista da Mamãe (assistência à presidência)
 };
 function addSolid(o) {
   const t = o.t || 1, th = THEME[o.theme || 'grass'], top = o.top || 0;
@@ -653,7 +657,7 @@ function resetGame(next) {
     p.x = i ? 2 : -2; p.y = 0; p.z = -2; p.vx = p.vy = p.vz = 0; p.ground = null; p.stun = 0; p.invul = 0; p.flat = 0; p.cel = 0;
     p.safe = { x: p.x, y: 0, z: p.z }; p.px = p.x; p.pz = p.z;
   });
-  $('banner').classList.remove('on'); $('banner').classList.remove('mini'); $('vig').style.opacity = 0;
+  $('banner').classList.remove('on'); $('banner').classList.remove('mini'); $('banner').classList.remove('nome'); $('vig').style.opacity = 0;
   buildSlots();
   snapCamera();
   state = next;
@@ -857,11 +861,16 @@ function stageLogic(dt) {
 }
 
 // nome do bebê numa linha só e sempre dentro da tela (24 letras em maiúsculas também): a fonte encolhe até caber
-function fitNome(el) {
+function fitNome(el, banner) {                       // o nome (até 24 letras) tem que caber na largura da tela
   el.style.fontSize = '';
-  const livre = window.innerWidth * 0.9, w = el.scrollWidth;
-  if (w > livre) el.style.fontSize = Math.max(18, Math.floor(parseFloat(getComputedStyle(el).fontSize) * livre / w)) + 'px';
+  const livre = window.innerWidth * 0.9, w = el.scrollWidth;      // o nome é um bloco "inline-block": scrollWidth é a largura do texto
+  if (w > livre) el.style.fontSize = Math.max(10, Math.floor(parseFloat(getComputedStyle(el).fontSize) * livre / w)) + 'px';
+  const px = typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(el).fontSize) : NaN;
+  // o sexo ("É um menino!") sempre fica menor que o nome, mesmo com 24 letras largas: o CSS limita o tamanho dele a uma fração de --fn
+  if (banner && isFinite(px)) banner.style.setProperty('--fn', px + 'px');
 }
+window.addEventListener('resize', () => { if (state === 'reveal' && revealed) { const bn = $('banner'); fitNome(bn.querySelector('.bn'), bn); } });
+const NOME_T = 3, MINI_T = 6;                      // segundos: sexo grande -> nome em destaque -> letreiro pequeno no topo
 function revealUpdate(dt) {
   rt += dt;
   const b = blocks[5];
@@ -873,10 +882,12 @@ function revealUpdate(dt) {
       b.mesh.material = blockMats(faceTex(SECRET === 'o' ? 'O' : 'A', hexA[0], hexA[1], hexA[2], hexA[3]), '#000000');
       b.marker.visible = false; sfx.boom(); sfx.fanfare();
       confetti(b.x, b.y + 1, b.z, 320, 7); confetti(b.x, b.y, b.z, 200, 10); firework(b.x, b.y + 6, b.z);
+      // 1º tempo: "É um menino!" / "É uma menina!" grande; uns 3 s depois ele encolhe e o nome entra como o maior elemento da tela
       const bn = $('banner'); bn.style.setProperty('--res', resultHex());
+      bn.classList.remove('nome'); bn.classList.remove('mini');
       bn.querySelector('.b1').textContent = SECRET === 'o' ? 'É um' : 'É uma';
       bn.querySelector('.b2').textContent = SECRET === 'o' ? 'MENINO!' : 'MENINA!';
-      const bnNome = bn.querySelector('.bn'); bnNome.textContent = NOME; fitNome(bnNome);
+      const bnNome = bn.querySelector('.bn'); bnNome.textContent = NOME; fitNome(bnNome, bn);
       bn.querySelector('.b3').textContent = 'Papai e Mamãe, vocês conseguiram!';
       rumbleAll(1, 1, 900);
       bn.classList.add('on'); buildSlots(5);
@@ -885,7 +896,8 @@ function revealUpdate(dt) {
   } else {
     shake *= 0.9;
     rainConfetti(b.x, b.z, 4);
-    if (rt > 4.5) $('banner').classList.add('mini');
+    if (rt > 1 + NOME_T) $('banner').classList.add('nome');      // o sexo encolhe e o nome vira o destaque
+    if (rt > 1 + NOME_T + MINI_T) $('banner').classList.add('mini');   // depois o letreiro sobe e encolhe para mostrar vocês comemorando (o nome continua maior que o sexo)
     while (fwQueue.length && rt >= fwQueue[0]) {
       fwQueue.shift(); firework(b.x + (Math.random() - .5) * 26, b.y + 6 + Math.random() * 8, b.z + (Math.random() - .5) * 16);
     }
@@ -975,7 +987,7 @@ function mesh3(geo, color, x, y, z, parent) {
    segura ○ no círculo para deixar os obstáculos do outro mais lentos. Quando os dois chegam, as telas se juntam. */
 const LANE = { n: 6, sec: 40, z0: -8, w: 8, finZ: -262, x0: [-150, 150] };
 LANE.zEnd = LANE.z0 - LANE.n * LANE.sec;                       // -248: fim da pista; a plataforma de chegada vem depois
-const lanes = [0, 1].map(i => ({ i, x0: LANE.x0[i], hz: [], clock: 0, slow: 1, cp: 0, cps: [], arrived: false, helping: false, prog: 0 }));
+const lanes = [0, 1].map(i => ({ i, x0: LANE.x0[i], hz: [], deco: [], clock: 0, slow: 1, cp: 0, cps: [], arrived: false, helping: false, prog: 0 }));
 // ph: off | enter (as telas se abrem) | run (valendo) | merge (as telas se juntam). k = fatia da tela que mostra o mundo normal (1 = tudo).
 const pistas = { pending: false, on: false, done: false, ph: 'off', t: 0, k: 1, wait: 0 };
 const camL = new THREE.PerspectiveCamera(50, 1, 0.1, 500), camR = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
@@ -1001,14 +1013,16 @@ function laneTex(kind) {
     g.strokeStyle = 'rgba(80,210,255,.7)'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
     g.lineWidth = 2; g.beginPath(); g.moveTo(64, 2); g.lineTo(64, 40); g.lineTo(90, 64); g.lineTo(126, 64); g.moveTo(2, 64); g.lineTo(38, 64); g.lineTo(64, 90); g.lineTo(64, 126); g.stroke();
     g.fillStyle = 'rgba(80,210,255,.9)'; [[64, 40], [90, 64], [38, 64], [64, 90]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); });
-  } else {                                                       // folha de caderno
-    g.fillStyle = '#fff4dc'; g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = 'rgba(90,140,220,.55)'; g.lineWidth = 2; for (let y = 16; y < 128; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
-    g.strokeStyle = 'rgba(230,90,90,.6)'; g.lineWidth = 3; g.beginPath(); g.moveTo(22, 0); g.lineTo(22, 128); g.stroke();
+  } else {                                                       // mármore da sala da presidência: lajotas claras com filete dourado
+    g.fillStyle = '#f3ead7'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(6, 6, 116, 116);
+    g.strokeStyle = 'rgba(150,140,120,.3)'; g.lineWidth = 2;
+    for (const [x1, y1, x2, y2] of [[10, 30, 70, 8], [40, 120, 118, 70], [4, 90, 50, 60]]) { g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo((x1 + x2) / 2 + 12, (y1 + y2) / 2 - 10, x2, y2); g.stroke(); }
+    g.strokeStyle = '#c9a24a'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
   }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
 }
-let BSOD_TEX = null, CLOCK_TEX = null;
+let BSOD_TEX = null, CLOCK_TEX = null, URG_FACE = null, URG_MARK = null, TINTA_TEX = null, AGENDA_TEX = null;
 function bsodTex() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 192;
   const g = c.getContext('2d'); g.fillStyle = '#0b57d0'; g.fillRect(0, 0, 256, 192);
@@ -1022,7 +1036,36 @@ function clockTex() {
   g.strokeStyle = '#d63a3a'; g.lineWidth = 12; g.stroke();
   g.strokeStyle = '#2b2540'; g.lineWidth = 6;
   for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; g.beginPath(); g.moveTo(128 + Math.sin(a) * 100, 128 - Math.cos(a) * 100); g.lineTo(128 + Math.sin(a) * 116, 128 - Math.cos(a) * 116); g.stroke(); }
-  g.fillStyle = '#2b2540'; g.font = '700 30px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PRAZO', 128, 176);
+  g.fillStyle = '#2b2540'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 22px Fredoka, system-ui, sans-serif'; g.fillText('O PRESIDENTE', 128, 142); g.fillText('CHEGA EM', 128, 168);
+  g.fillStyle = '#d63a3a'; g.font = '700 30px Fredoka, system-ui, sans-serif'; g.fillText('5 MINUTOS', 128, 198);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; t.center.set(0.5, 0.5); t.rotation = CLOCK_ROT; return t;
+}
+const CLOCK_ROT = Math.PI / 2;                         // a tampa do cilindro vem com a imagem deitada: gira para o texto ficar em pé para a câmera
+function urgenteTex(rubber) {                          // rubber = a face do carimbo (fundo vermelho); senão a marca que ele deixa no chão
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), cor = rubber ? '#cc2f2f' : '#ffffff';
+  if (rubber) { g.fillStyle = '#cc2f2f'; g.fillRect(0, 0, 256, 256); }
+  g.strokeStyle = rubber ? '#ffe9e0' : '#ffffff'; g.lineWidth = 14; g.strokeRect(20, 60, 216, 136);
+  g.fillStyle = rubber ? '#ffe9e0' : '#ffffff'; g.font = '700 44px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('URGENTE', 128, 130);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function tintaTex() {                                  // mancha de tinta com uma assinatura rabiscada
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 118, 0, 7); g.fill();
+  g.fillStyle = '#1b2a5e'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill();
+  g.strokeStyle = '#ffffff'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(52, 150); g.bezierCurveTo(70, 90, 90, 180, 112, 120); g.bezierCurveTo(124, 90, 136, 170, 160, 118); g.bezierCurveTo(172, 96, 188, 150, 206, 128); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function agendaTex() {                                 // agenda lotada: a semana toda cheia de compromissos
+  const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+  const g = c.getContext('2d'); g.fillStyle = '#fffdf5'; g.fillRect(0, 0, 256, 320);
+  g.fillStyle = '#8b2635'; g.fillRect(0, 0, 256, 44); g.fillStyle = '#ffffff'; g.font = '700 26px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('AGENDA LOTADA', 128, 24);
+  const ev = [['#ff8a3d', 'Reunião'], ['#4aa3ff', 'Assinar'], ['#3ddc97', 'Viagem'], ['#ffd23f', 'Ligar'], ['#a45ee0', 'Evento'], ['#ff5a5f', 'Urgente'], ['#2ec4b6', 'Almoço']];
+  for (let d = 0; d < 5; d++) for (let h = 0; h < 6; h++) {
+    const e = ev[(d * 3 + h * 2) % ev.length], x = 6 + d * 49, y = 54 + h * 43;
+    g.fillStyle = e[0]; g.fillRect(x, y, 45, 39); g.fillStyle = '#ffffff'; g.font = '700 10px Fredoka, system-ui, sans-serif'; g.fillText(e[1], x + 22, y + 20);
+  }
   const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
 }
 
@@ -1034,11 +1077,11 @@ function laneFloors(L) {
     const tex = laneTex(L.i); tex.repeat.set(w / 4, d / 4);
     s.mesh.material[2] = new THREE.MeshLambertMaterial({ map: tex });
   }
-  [-1, 1].forEach(sg => { const r = addSolid({ x: L.x0 + sg * (LANE.w / 2 + 0.25), z: zc, w: 0.5, d: LANE.n * LANE.sec, top: 1.0, t: 1.0, theme: th }); r.mesh.material = lam(L.i ? '#d9534f' : '#2ec4ff'); });
+  [-1, 1].forEach(sg => { const r = addSolid({ x: L.x0 + sg * (LANE.w / 2 + 0.25), z: zc, w: 0.5, d: LANE.n * LANE.sec, top: 1.0, t: 1.0, theme: th }); r.mesh.material = lam(L.i ? '#8b2635' : '#2ec4ff'); });
 }
 function laneDecor(L) {
   const n0 = scene.children.length;
-  const x0 = L.x0, c = L.i ? '#d9534f' : '#2ec4ff', tema = L.i ? ['Pista da Administração', 'Carimbos, papéis e prazos'] : ['Pista da Tecnologia', 'Bugs, cabos e telas azuis'];
+  const x0 = L.x0, c = L.i ? '#b02a3d' : '#2ec4ff', tema = L.i ? ['Assistência à Presidência', 'Assinaturas, malas e prazos'] : ['Pista da Tecnologia', 'Bugs, cabos e telas azuis'];
   for (let s = 1; s < LANE.n; s++) {                                   // arcos de ponto de retorno
     const z = LANE.z0 - s * LANE.sec;
     [-1, 1].forEach(sg => pbox(null, 0.35, 4.4, 0.35, c, x0 + sg * 4.7, 2.2, z));
@@ -1054,6 +1097,7 @@ function laneDecor(L) {
   const r = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.1, 8, 48), lam('#ffffff')); r.rotation.x = Math.PI / 2; r.position.set(x0, 0.17, LANE.finZ); scene.add(r);
   const lab = makeLabel('Segure ○ aqui', c, 3.4, 0.85); lab.position.set(x0, 2.9, LANE.finZ); scene.add(lab);
   const grupos = new Map();                                            // decoração fixa: uma malha por material (poucas chamadas de desenho nas duas câmeras)
+  const HANDSET = lam('#d63a3a'), ARCS = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, fog: false }), agendas = [];
   const junta = (mat, geo) => { if (!grupos.has(mat)) grupos.set(mat, []); grupos.get(mat).push(geo); };
   const gbox = (mat, w, h, d, x, y, z) => junta(mat, new THREE.BoxGeometry(w, h, d).translate(x, y, z));
   for (let k = 0, z = -10; z > LANE.zEnd + 4; k++, z -= 14) [-1, 1].forEach(sg => {   // racks de servidor / arquivos de escritório ao longo da pista
@@ -1061,18 +1105,43 @@ function laneDecor(L) {
     if (L.i === 0) {
       const hgt = 3.2 + (k % 3) * 0.5; gbox(lam('#1d2440'), 1.6, hgt, 1.6, gx, hgt / 2, gz);
       for (let j = 0; j < 4; j++) gbox(led((k + j) % 3 ? '#3ddc97' : '#ffd23f'), 0.12, 0.12, 0.12, gx - sg * 0.82, 0.7 + j * 0.6, gz + 0.45);
-    } else {
-      gbox(lam('#8aa0b8'), 1.8, 2.6, 1.4, gx, 1.3, gz);
-      for (let j = 0; j < 3; j++) { gbox(lam('#6f8499'), 1.5, 0.7, 0.08, gx, 0.5 + j * 0.8, gz - sg * 0.72); gbox(lam('#e8d9b5'), 0.5, 0.08, 0.1, gx, 0.5 + j * 0.8, gz - sg * 0.78); }
-      gbox(lam('#fffdf5'), 1.3, 0.12, 0.9, gx + 0.1, 2.66, gz);
+    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 0) {                      // mesa com telefone TOCANDO (o fone treme e as ondinhas piscam)
+      gbox(lam('#8a5a35'), 2.4, 0.2, 1.2, gx, 1.05, gz); [-1, 1].forEach(q => gbox(lam('#6b4423'), 0.18, 1.0, 1.0, gx + q * 1.05, 0.5, gz));
+      gbox(lam('#1d1d26'), 0.7, 0.16, 0.5, gx, 1.23, gz); gbox(lam('#2b3a55'), 0.8, 0.8, 0.8, gx, 0.45, gz + 1.5);
+      junta(HANDSET, new THREE.BoxGeometry(0.75, 0.13, 0.17).translate(gx, 1.38, gz));
+      for (const r of [0.45, 0.8]) junta(ARCS, new THREE.TorusGeometry(r, 0.04, 6, 14, Math.PI / 2).rotateZ(Math.PI / 4).translate(gx, 1.5, gz));
+    } else if ((k + (sg > 0 ? 1 : 0)) % 3 === 1) {                      // quadro com a agenda lotada
+      AGENDA_TEX = AGENDA_TEX || agendaTex();
+      gbox(lam('#6b4423'), 0.16, 3.2, 0.16, gx - 1.1, 1.6, gz); gbox(lam('#6b4423'), 0.16, 3.2, 0.16, gx + 1.1, 1.6, gz);
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.0), new THREE.MeshBasicMaterial({ map: AGENDA_TEX, fog: false })); q.position.set(gx, 2.3, gz + 0.12); agendas.push(q);
+    } else {                                                            // estante de arquivos da presidência
+      gbox(lam('#7a2f3a'), 1.8, 2.6, 1.0, gx, 1.3, gz);
+      for (let j = 0; j < 3; j++) { gbox(lam('#5e222c'), 1.5, 0.7, 0.08, gx, 0.5 + j * 0.8, gz + 0.5); gbox(lam('#d4af37'), 0.5, 0.08, 0.1, gx, 0.5 + j * 0.8, gz + 0.55); }
     }
   });
+  if (L.i === 1) {                                                      // salas de reunião de vidro ao lado da pista
+    const vidro = new THREE.MeshLambertMaterial({ color: 0xbfe3f5, transparent: true, opacity: 0.3, depthWrite: false });
+    [[-50, -1], [-135, 1], [-215, -1]].forEach(([cz, sg]) => {
+      const cx = x0 + sg * 15, vs = [];
+      vs.push(new THREE.BoxGeometry(0.1, 3.2, 9).translate(cx + sg * 4, 1.6, cz), new THREE.BoxGeometry(8, 3.2, 0.1).translate(cx, 1.6, cz - 4.5), new THREE.BoxGeometry(8, 3.2, 0.1).translate(cx, 1.6, cz + 4.5));
+      vs.forEach(v => junta(vidro, v));
+      [[-4, -4.5], [4, -4.5], [-4, 4.5], [4, 4.5]].forEach(([dx, dz]) => gbox(lam('#3a3f4a'), 0.2, 3.3, 0.2, cx + dx, 1.65, cz + dz));
+      gbox(lam('#6b4423'), 4.4, 0.18, 1.8, cx, 1.0, cz); gbox(lam('#4a2f18'), 0.3, 1.0, 1.4, cx - 1.7, 0.5, cz); gbox(lam('#4a2f18'), 0.3, 1.0, 1.4, cx + 1.7, 0.5, cz);
+      for (let j = 0; j < 3; j++) [-1, 1].forEach(q => gbox(lam('#2b3a55'), 0.7, 0.9, 0.7, cx - 1.4 + j * 1.4, 0.45, cz + q * 1.5));
+      const pl = makeBoard('Sala de reunião', 'Reunião em andamento', 4.2, 1.4); pl.position.set(cx, 4.2, cz + 4.7); scene.add(pl);
+    });
+  }
   const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
   for (let k = 0; k < 9; k++) {                                        // nuvens para a pista não ficar no vazio
     const n = 3 + (k % 3), cx = x0 + (k % 2 ? 1 : -1) * (19 + (k * 7) % 12), cy = -3 + (k * 5) % 9, cz = 10 - k * 31;
     for (let j = 0; j < n; j++) junta(cm, new THREE.SphereGeometry(2 + (j % 2) * 1.2, 12, 10).translate(cx + j * 2.4 - n, cy + (j % 2) * 0.6, cz + (j % 3) * 0.8));
   }
-  grupos.forEach((gs, mat) => { const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat); scene.add(mesh); gs.forEach(g => g.dispose()); });
+  grupos.forEach((gs, mat) => { const mesh = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat); scene.add(mesh); gs.forEach(g => g.dispose()); if (mat === HANDSET) L.fone = mesh; });
+  agendas.forEach(q => scene.add(q));
+  if (L.i === 1) L.deco.push(() => {                                   // os telefones tocam: o fone treme e as ondinhas piscam
+    if (L.fone) L.fone.position.set(Math.sin(L.clock * 60) * 0.02, Math.abs(Math.sin(L.clock * 45)) * 0.05, 0);
+    ARCS.opacity = Math.sin(L.clock * 11) > 0 ? 0.95 : 0.12;
+  });
   // a decoração é fixa e só enfeita: sem sombra, para a tela dividida (duas câmeras, duas passadas de sombra) caber no fps
   for (let i = n0; i < scene.children.length; i++) scene.children[i].traverse(o => { o.castShadow = false; });
 }
@@ -1153,11 +1222,23 @@ function mkBsod(L, zA, zB, n) {                         // zona de telas azuis q
     } };
   h.type = 'bsod'; L.hz.push(h); return h;
 }
-function mkStamp(L, z, x, per, ph) {                     // carimbo gigante: a marca vermelha no chão pisca antes da pancada
+function mkStamp(L, z, x, per, ph, kind) {               // carimbo "URGENTE" ou caneta de assinatura gigante: a marca no chão pisca antes da pancada
   const g = new THREE.Group(), head = new THREE.Group(); g.position.set(L.x0 + x, 0, z); scene.add(g); g.add(head);
-  pbox(head, 3.0, 0.3, 3.0, '#d63a3a', 0, 0.15, 0); pbox(head, 3.0, 0.5, 3.0, '#7a5230', 0, 0.55, 0);
-  mesh3(new THREE.CylinderGeometry(0.3, 0.38, 2.4, 14), '#a9855c', 0, 2.0, 0, head); mesh3(new THREE.SphereGeometry(0.62, 16, 12), '#7a5230', 0, 3.4, 0, head);
-  const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), new THREE.MeshBasicMaterial({ color: 0xd63a3a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  let marca;
+  if (kind === 'caneta') {
+    TINTA_TEX = TINTA_TEX || tintaTex(); marca = new THREE.MeshBasicMaterial({ map: TINTA_TEX, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    mesh3(new THREE.CylinderGeometry(1.5, 1.5, 0.3, 28), '#1b2a5e', 0, 0.15, 0, head);                          // mancha de tinta
+    mesh3(new THREE.ConeGeometry(0.3, 0.8, 12), '#d4af37', 0, 0.7, 0, head).rotation.x = Math.PI;                // bico dourado
+    mesh3(new THREE.CylinderGeometry(0.3, 0.3, 2.0, 14), '#1b2a5e', 0, 2.1, 0, head);                           // corpo da caneta
+    mesh3(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 14), '#d4af37', 0, 1.2, 0, head);
+    mesh3(new THREE.CylinderGeometry(0.33, 0.33, 0.9, 14), '#0f1740', 0, 3.55, 0, head); pbox(head, 0.08, 0.8, 0.14, '#d4af37', 0.36, 3.55, 0);
+  } else {
+    URG_FACE = URG_FACE || urgenteTex(true); URG_MARK = URG_MARK || urgenteTex(false); marca = new THREE.MeshBasicMaterial({ map: URG_MARK, color: 0xd63a3a, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    pbox(head, 3.0, 0.3, 3.0, '#cc2f2f', 0, 0.15, 0); pbox(head, 2.6, 0.5, 2.6, '#7a5230', 0, 0.55, 0);
+    const cara = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: URG_FACE, fog: false })); cara.rotation.x = Math.PI / 2; cara.position.y = -0.01; head.add(cara);   // face do carimbo, vista de baixo
+    mesh3(new THREE.CylinderGeometry(0.3, 0.38, 2.2, 14), '#a9855c', 0, 1.9, 0, head); mesh3(new THREE.SphereGeometry(0.62, 16, 12), '#7a5230', 0, 3.2, 0, head);
+  }
+  const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.3), marca);
   dec.rotation.x = -Math.PI / 2; dec.position.set(L.x0 + x, 0.05, z); scene.add(dec);
   const h = { z, zr: 3, sx: L.x0 + x, prevU: 0, reset() { h.upd(0); }, upd() {
     const u = (L.clock + ph) % per; let y = 7.2, a = 0;
@@ -1172,14 +1253,19 @@ function mkStamp(L, z, x, per, ph) {                     // carimbo gigante: a m
     h.prevU = u;
     if (u >= 2.5 && u < 3.3 && canHit(p) && Math.abs(p.x - g.position.x) < 1.75 && Math.abs(p.z - z) < 1.75 && p.y + PH > y && p.y < y + 0.8) laneHurt(p, p.x - g.position.x, p.z - z, true);
   } };
-  h.type = 'stamp'; h.ph = ph; h.per = per; L.hz.push(h); return h;
+  h.type = 'stamp'; h.kind = kind || 'urgente'; h.ph = ph; h.per = per; L.hz.push(h); return h;
 }
-function mkStampPair(L, z, per, ph) { mkStamp(L, z, -2, per, ph); mkStamp(L, z, 2, per, ph + per / 2); }
-function mkPapers(L, z, side, per, ph) {                 // pilha de papéis que balança (aviso) e desaba para o meio da pista
+function mkStampPair(L, z, per, ph) { mkStamp(L, z, -2, per, ph, 'urgente'); mkStamp(L, z, 2, per, ph + per / 2, 'caneta'); }
+function mkPapers(L, z, side, per, ph) {                 // pilha de pastas "Para assinar" que balança (aviso) e desaba para o meio da pista
   const piv = new THREE.Group(); piv.position.set(L.x0 + side * 3.0, 0, z); scene.add(piv);
   const pile = new THREE.Group(); pile.position.set(side * 0.5, 0, 0); piv.add(pile);
-  for (let k = 0; k < 9; k++) pbox(pile, 1.0, 0.33, 1.9, k % 2 ? '#fffdf5' : '#f1e9d2', ((k * 37) % 5 - 2) * 0.04, 0.17 + k * 0.33, ((k * 53) % 5 - 2) * 0.05);
-  pbox(pile, 1.04, 0.1, 1.94, '#4a90d9', 0, 1.5, 0);
+  const abas = ['#d63a3a', '#4a90d9', '#3ddc97', '#ff8a3d'];
+  for (let k = 0; k < 9; k++) {
+    pbox(pile, 1.0, 0.33, 1.9, k % 2 ? '#f0cf87' : '#e6bb62', ((k * 37) % 5 - 2) * 0.04, 0.17 + k * 0.33, ((k * 53) % 5 - 2) * 0.05);
+    pbox(pile, 0.38, 0.12, 0.16, abas[k % 4], ((k * 29) % 5 - 2) * 0.1, 0.17 + k * 0.33 + 0.1, 0.99);             // aba colorida da pasta
+  }
+  mesh3(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), '#7a5230', 0, 3.4, 0.2, pile);
+  const fl = makeBoard('Para assinar', '', 1.7, 0.62); fl.position.set(0, 3.9, 0.25); pile.add(fl);                // plaquinha espetada no topo
   const dec = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.2), new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   dec.rotation.x = -Math.PI / 2; dec.position.set(L.x0 + side * 1.5, 0.05, z); scene.add(dec);
   const h = { z, zr: 3, sx: L.x0 + side * 1.5, reset() { h.upd(0); }, upd() {
@@ -1195,12 +1281,17 @@ function mkPapers(L, z, side, per, ph) {                 // pilha de papéis que
   } };
   h.type = 'papers'; h.ph = ph; h.per = per; L.hz.push(h); return h;
 }
-function mkClip(L, z, sp, ph) {                          // clipe gigante rolando de um lado ao outro
-  const g = new THREE.Group(), ring = new THREE.Group(); ring.position.y = 0.62; g.add(ring); scene.add(g);
-  mesh3(new THREE.TorusGeometry(0.5, 0.1, 8, 24), '#b9c2d0', 0, 0, 0, ring);
-  mesh3(new THREE.TorusGeometry(0.3, 0.07, 8, 20), '#9aa5b5', 0.14, 0, 0.02, ring);
+function mkClip(L, z, sp, ph) {                          // mala de viagem do presidente rolando de um lado ao outro (mesma pegada do clipe de antes)
+  const cor = ['#8b2635', '#1f3a5f', '#2f6b4f', '#7a4b2a'][L.hz.filter(q => q.type === 'clip').length % 4];
+  const g = new THREE.Group(), ring = new THREE.Group(); ring.position.y = 0.15; g.add(ring); scene.add(g);
+  pbox(ring, 1.15, 0.8, 0.5, cor, 0, 0.4, 0);                                                                        // casco
+  pbox(ring, 1.19, 0.07, 0.54, '#d4af37', 0, 0.68, 0); pbox(ring, 1.19, 0.07, 0.54, '#d4af37', 0, 0.14, 0);          // cintas douradas
+  pbox(ring, 0.05, 0.22, 0.05, '#9aa0a8', -0.22, 0.91, 0); pbox(ring, 0.05, 0.22, 0.05, '#9aa0a8', 0.22, 0.91, 0); pbox(ring, 0.49, 0.05, 0.05, '#9aa0a8', 0, 1.03, 0);   // alça
+  mesh3(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), '#ffd23f', -0.2, 0.42, 0.27, ring).rotation.x = Math.PI / 2;   // selo da presidência
+  pbox(ring, 0.18, 0.3, 0.03, '#ffffff', 0.38, 0.42, 0.27);                                                          // etiqueta de bagagem
+  [-0.38, 0.38].forEach(q => { mesh3(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 10), '#1d1d26', q, -0.04, 0.12, ring).rotation.x = Math.PI / 2; });
   const h = { z, zr: 1.5, x: L.x0, reset() { h.upd(); }, upd() {
-    const a = L.clock * sp + ph; h.x = L.x0 + 3.0 * Math.sin(a); g.position.set(h.x, 0, z); ring.rotation.z = -(h.x - L.x0) / 0.62;
+    const a = L.clock * sp + ph; h.x = L.x0 + 3.0 * Math.sin(a); g.position.set(h.x, 0, z); ring.rotation.z = -0.07 * Math.cos(a) * 0.9; ring.position.y = 0.15 + Math.abs(Math.sin(a * 5)) * 0.03;
     const p = players[L.i];
     if (canHit(p) && p.y < 1.0 && Math.hypot(p.x - h.x, p.z - z) < 0.9) laneHurt(p, p.x - h.x, p.z - z + 0.6, false);
   } };
@@ -1255,6 +1346,7 @@ function lanesUpdate(dt) {
     L.slow += ((o.helping ? 0.4 : 1) - L.slow) * Math.min(1, 5 * dt);     // o outro segurando ○ deixa os obstáculos daqui mais lentos
     L.clock += dt * L.slow;
     for (const h of L.hz) h.upd(dt);
+    for (const f of L.deco) f();
     L.prog = L.arrived ? 1 : clamp((LANE.z0 - p.z) / (LANE.z0 - LANE.zEnd), 0, 1);
     for (let s = LANE.n - 1; s > L.cp; s--) if (p.z < L.cps[s]) {            // passou de um arco: esse é o novo ponto de retorno
       L.cp = s; p.safe = { x: L.x0, y: 0, z: L.cps[s] - 2 }; sparkle(p.x, p.y + 1.5, p.z, 10); sfx.pip(); say('Ponto de retorno salvo!', 1.6); break;
@@ -1341,14 +1433,267 @@ function uiPistas() {
   });
 }
 
-/* ---------- 2) FASE BÔNUS DA IRMÃ MAIS VELHA ----------
-   Depois da fase de memória e antes do bloco final. Um controle, só o botão ✕, estoura os balões que seguram o último
-   bloco. Impossível perder: se ninguém apertar nada, termina sozinha em 30 segundos. */
-const BON = { n: 8, secs: 30 };
-const bonus = { pending: false, on: false, done: false, fin: false, t: 0, endT: 0, autoT: 0, popped: 0, order: [], balloons: [], prev: {} };
+/* ---------- 2) FASE BÔNUS DA SOFIA ----------
+   Depois da fase de memória e antes do bloco final. O Papai e a Mamãe saem de cena e a Sofia, a irmã mais velha, joga sozinha,
+   em tela cheia, num cenário só dela (mundo de brinquedos, longe do mundo principal, em x = 420). Analógico anda, ✕ pula, em
+   qualquer controle. Não há buracos nem como perder: bater num brinquedo só empurra um pouco para trás. Sem nenhum comando
+   por 5 s ela segue e pula sozinha. No fim ela estoura os balões que seguram o último bloco (✕ estoura um; sem comando
+   estoura sozinha). Ao terminar, o Papai e a Mamãe voltam e o último bloco fica liberado. */
+const BON = { n: 8, x0: 420, len: 262, hw: 4.4, idle: 5, cap: 60, run: SOFIA.idade <= 7 ? 4.4 : SOFIA.idade <= 10 ? 5.0 : 5.6 };
+BON.auto = Math.min(5.5, BON.run * 0.98);              // ritmo da Sofia quando ninguém mexe: um pouco mais devagar que jogando
+BON.zb = -(BON.len + 17);                              // onde fica o bloco com os balões
+BON.stand = BON.zb + 8.5;                              // onde a Sofia para para estourar os balões
 const BCOL = ['#ff5a5f', '#ffd23f', '#3ddc97', '#4aa3ff', '#a45ee0', '#ff8a3d', '#ff7eb6', '#2ec4b6'];
-function buildBonus() {
-  if (!BONUS_LIGADO) return;
+// ph: off | run (percurso) | walk (vai até os balões) | pop (estoura os balões)
+const sof = { x: BON.x0, y: 0, z: 1.5, vx: 0, vy: 0, vz: 0, ground: true, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, face: Math.PI, anim: 0, wob: 0, hop: 0 };
+const bonus = { pending: false, on: false, done: false, fin: false, ph: 'off', t: 0, clock: 0, idle: 0, auto: false, popped: 0, endT: 0, autoT: 0,
+  order: [], balloons: [], prev: {}, hz: [], s: sof, bumps: 0, jumps: 0, prog: 0, blk: null, char: null, train: null };
+
+function tapeteTex() {                                 // tapete de EVA em quadrados coloridos
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), cores = ['#ff6b6b', '#ffd93d', '#4d96ff', '#6bcb77'];
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2) * 128, y = ((i / 2) | 0) * 128;
+    g.fillStyle = cores[i]; g.fillRect(x, y, 128, 128);
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 6; g.strokeRect(x + 7, y + 7, 114, 114);
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 3; g.strokeRect(x + 1.5, y + 1.5, 125, 125);
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(x + 64, y + 64, 18, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANI; return t;
+}
+function ballTex() {                                   // bola de praia: gomos coloridos
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d'), cores = ['#ff5a5f', '#ffffff', '#ffd23f', '#ffffff', '#4aa3ff', '#ffffff'];
+  for (let i = 0; i < 6; i++) { g.fillStyle = cores[i]; g.fillRect(i * 256 / 6, 0, 256 / 6 + 1, 128); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function letraTex(ch, bg, fg) {                        // face de cubo de alfabeto
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 8; g.strokeRect(8, 8, 112, 112);
+  g.fillStyle = fg; g.font = '700 84px Fredoka, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+function chegadaTex() {                                // faixa quadriculada da linha de chegada
+  const c = document.createElement('canvas'); c.width = 256; c.height = 32;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#ffffff' : '#2b2540'; g.fillRect(i * 8, j * 8, 8, 8); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = MAXANI; return t;
+}
+
+function sofiaWorld() {
+  const X0 = BON.x0, zMax = 14, zMin = -(BON.len + 56), zc = (zMax + zMin) / 2, dep = zMax - zMin;
+  const n0 = scene.children.length;
+  const tex = tapeteTex(); tex.repeat.set(10.4 / 6, dep / 6);
+  const side = lam('#f2b880');
+  const tapete = new THREE.Mesh(new THREE.BoxGeometry(10.4, 1.2, dep), [side, side, new THREE.MeshLambertMaterial({ map: tex }), side, side, side]);
+  tapete.position.set(X0, -0.6, zc); tapete.receiveShadow = true; scene.add(tapete);
+  const piso = new THREE.Mesh(new THREE.PlaneGeometry(300, dep + 120), lam('#ffe9c9'));       // piso do quarto de brinquedos
+  piso.rotation.x = -Math.PI / 2; piso.position.set(X0, -0.6, zc - 20); piso.receiveShadow = true; scene.add(piso);
+
+  const grupos = new Map();                                                                  // decoração fixa: uma malha por material
+  const junta = (mat, geo) => { if (!grupos.has(mat)) grupos.set(mat, []); grupos.get(mat).push(geo); };
+  for (let z = 12, k = 0; z > zMin + 6; z -= 1.75, k++) [-1, 1].forEach(sg => {              // muretas de blocos de montar
+    const col = lam(BCOL[(k + (sg > 0 ? 3 : 0)) % BCOL.length]);
+    junta(col, new THREE.BoxGeometry(1.0, 1.5, 1.6).translate(X0 + sg * 5.55, 0.15, z));
+    for (const dz of [-0.4, 0.4]) junta(col, new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8).translate(X0 + sg * 5.55, 0.97, z + dz));
+  });
+  // ursos de pelúcia gigantes, sentados dos dois lados
+  const marrom = lam('#c58b55'), creme = lam('#f4d9a8'), escuro = lam('#3b2416'), laco = lam('#ff5a5f');
+  const urso = (cx, cz, esc, ry, cor) => {
+    const parte = (mat, r, sx, sy, sz, x, y, z) => junta(mat, new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz).translate(x, y, z).scale(esc, esc, esc).rotateY(ry).translate(cx, 0, cz));
+    parte(cor, 1.3, 1, 1.1, 0.9, 0, 1.4, 0); parte(creme, 0.9, 1, 1, 0.5, 0, 1.3, 0.8);
+    parte(cor, 0.95, 1, 1, 1, 0, 3.1, 0); parte(cor, 0.38, 1, 1, 0.6, -0.75, 3.85, 0); parte(cor, 0.38, 1, 1, 0.6, 0.75, 3.85, 0);
+    parte(creme, 0.42, 1, 0.8, 0.8, 0, 2.9, 0.82); parte(escuro, 0.16, 1, 0.8, 0.8, 0, 3.05, 1.2);
+    parte(escuro, 0.1, 1, 1, 1, -0.38, 3.3, 0.85); parte(escuro, 0.1, 1, 1, 1, 0.38, 3.3, 0.85);
+    parte(cor, 0.5, 0.8, 1.4, 0.8, -1.35, 1.7, 0.5); parte(cor, 0.5, 0.8, 1.4, 0.8, 1.35, 1.7, 0.5);
+    parte(cor, 0.62, 1, 0.9, 1.3, -0.8, 0.45, 0.9); parte(cor, 0.62, 1, 0.9, 1.3, 0.8, 0.45, 0.9);
+    parte(laco, 0.3, 1.8, 1, 0.7, 0, 2.2, 0.75);
+  };
+  [[-17, -40, 1.5, 0.9], [18, -88, 1.7, -0.9], [-19, -150, 1.6, 1.0], [17, -205, 1.5, -1.0], [-18, -250, 1.7, 0.9]].forEach(([dx, dz, e, r], k) => urso(X0 + dx, dz, e, r, k % 2 ? creme : marrom));
+  // balões soltos no céu
+  for (let k = 0; k < 24; k++) {
+    const col = lam(BCOL[k % BCOL.length]), sg = k % 2 ? 1 : -1, bx = X0 + sg * (9 + (k * 13) % 30), by = 12 + (k * 7) % 20, bz = 10 - k * 14.5;
+    junta(col, new THREE.SphereGeometry(1.5, 12, 10).scale(1, 1.2, 1).translate(bx, by, bz));
+    junta(col, new THREE.ConeGeometry(0.28, 0.5, 8).rotateX(Math.PI).translate(bx, by - 1.95, bz));
+    junta(lam('#ffffff'), new THREE.CylinderGeometry(0.04, 0.04, 6, 4).translate(bx, by - 5, bz));
+  }
+  const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x9fb4d0) });
+  for (let k = 0; k < 12; k++) {                                                             // nuvens
+    const n = 3 + (k % 3), cx = X0 + (k % 2 ? 1 : -1) * (24 + (k * 7) % 16), cy = 6 + (k * 5) % 12, cz = 20 - k * 28;
+    for (let j = 0; j < n; j++) junta(cm, new THREE.SphereGeometry(2.4 + (j % 2) * 1.3, 12, 10).translate(cx + j * 2.7 - n, cy + (j % 2) * 0.7, cz + (j % 3) * 0.9));
+  }
+  grupos.forEach((gs, mat) => { scene.add(new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(gs), mat)); gs.forEach(g => g.dispose()); });
+
+  // cubos de alfabeto com as letras do nome
+  const letras = [...new Set((SOFIA.nome + 'ABC').toUpperCase().replace(/[^A-ZÀ-Ú]/g, '').split(''))].slice(0, 9);
+  const fundos = [['#ff6b6b', '#ffffff'], ['#ffd93d', '#d6361f'], ['#4d96ff', '#ffffff'], ['#6bcb77', '#ffffff'], ['#a45ee0', '#ffe066'], ['#ff8a3d', '#ffffff']];
+  const letraMats = letras.map((ch, i) => new THREE.MeshLambertMaterial({ map: letraTex(ch, fundos[i % fundos.length][0], fundos[i % fundos.length][1]) }));
+  for (let k = 0; k < 16; k++) {
+    const sg = k % 2 ? 1 : -1, sz = 3.6 + ((k * 7) % 5) * 0.7, m = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), letraMats[k % letraMats.length]);
+    m.position.set(X0 + sg * (11 + ((k * 5) % 4) * 3 + sz / 2), sz / 2 - 0.6, 6 - k * 18); m.rotation.y = Math.sin(k * 1.7) * 0.5; scene.add(m);
+  }
+  // placas: largada, dicas e as quatro partes do percurso
+  [-1, 1].forEach(sg => pbox(null, 0.3, 5.6, 0.3, '#a9855c', X0 + sg * 3.4, 2.8, -4));
+  const st = makeBoard('Mundo de brinquedos', 'da ' + SOFIA.nome, 6.8, 2.2); st.position.set(X0, 4.1, -3.8); scene.add(st);
+  const posta = (d, titulo, sub) => [-1, 1].forEach(sg => { pbox(null, 0.2, 3.4, 0.2, '#a9855c', X0 + sg * 6.9, 1.7, -d); const b = makeBoard(titulo, sub, 2.7, 1.0); b.position.set(X0 + sg * 6.5, 3.5, -d + 0.25); scene.add(b); });
+  posta(12, 'Analógico anda', '✕ pula');
+  posta(22, 'Blocos de montar', 'Pule por cima!'); posta(82, 'Bolas quicando', 'Passe quando sobem');
+  posta(132, 'Piões', 'Cuidado, eles giram!'); posta(188, 'Bambolês', 'Pule por cima!');
+  posta(BON.len - 4, 'Quase lá!', 'Falta pouco');
+  const linha = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), new THREE.MeshBasicMaterial({ map: chegadaTex(), fog: false }));
+  linha.rotation.x = -Math.PI / 2; linha.position.set(X0, 0.03, -BON.len); scene.add(linha);
+  // arco-íris atrás do último bloco
+  ['#ff5a5f', '#ff8a3d', '#ffd23f', '#3ddc97', '#4aa3ff', '#a45ee0'].forEach((c, k) => {
+    const a = new THREE.Mesh(new THREE.TorusGeometry(30 - k * 1.8, 0.95, 8, 44, Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(c) }));
+    a.position.set(X0, -1, BON.zb - 30); scene.add(a);
+  });
+  for (let i = n0; i < scene.children.length; i++) scene.children[i].traverse(o => { o.castShadow = false; });   // só enfeita: sem sombra (fps)
+  // trenzinho de brinquedo que passa ao lado do percurso
+  const tr = new THREE.Group(), vagoes = ['#ff5a5f', '#ffd23f', '#4aa3ff', '#3ddc97'];
+  const vagao = (zc, comp, cor, topo) => { pbox(tr, 2.3, 0.4, comp, '#2b2540', 0, 0.1, zc); pbox(tr, 2.2, 1.1, comp - 0.2, cor, 0, 0.85, zc); if (topo) pbox(tr, 1.4, 0.8, comp - 1.2, topo, 0, 1.8, zc); };
+  vagao(0, 3.6, '#d63a3a', null);                                                                              // locomotiva
+  mesh3(new THREE.CylinderGeometry(0.8, 0.8, 2.6, 14), '#2b2540', 0, 1.7, 0.9, tr).rotation.x = Math.PI / 2;
+  mesh3(new THREE.CylinderGeometry(0.28, 0.4, 1.0, 10), '#2b2540', 0, 2.7, 1.5, tr);
+  vagoes.forEach((c, k) => vagao(-4.4 - k * 3.8, 3.1, c, BCOL[(k * 3 + 2) % BCOL.length]));
+  tr.children.forEach(m => { m.castShadow = false; });
+  tr.position.set(X0 + 9.2, -0.4, 0); scene.add(tr); bonus.train = tr;
+  const trilho = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, dep), lam('#7a5230')); trilho.position.set(X0 + 9.2, -0.5, zc); scene.add(trilho);
+}
+
+/* obstáculos do mundo de brinquedos: andam com o relógio da fase (bonus.clock) e só empurram a Sofia um pouco */
+function sofiaBump(nx, nz) {
+  if (sof.invul > 0) return;
+  let l = Math.hypot(nx, nz); if (l < 0.01) { nx = 0; nz = 1; l = 1; }
+  nx /= l; nz /= l; if (nz < 0.35) nz = 0.35;                           // sempre empurra um pouco para trás
+  const m = Math.hypot(nx, nz); nx /= m; nz /= m;
+  sof.vx = nx * 6.2; sof.vz = nz * 6.2; sof.vy = 3; sof.ground = false; sof.jumped = false;
+  sof.stun = 0.28; sof.invul = 0.8; sof.wob = 0.5; bonus.bumps++;
+  sfx.bump(); shake = Math.max(shake, 1.1); rumbleAll(0.35, 0.3, 120);
+}
+function sBloco(d, x, h, w) {                                              // bloco de montar (com os pininos em cima)
+  w = w || 1.8; const dp = 1.2, z = -d, col = BCOL[(d / 7 | 0) % BCOL.length];
+  const geos = [new THREE.BoxGeometry(w, h, dp).translate(0, h / 2, 0)];
+  for (let i = 0; i < 4; i++) for (const k of [-1, 1]) geos.push(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 10).translate((i - 1.5) * (w / 4), h + 0.08, k * 0.3));
+  const m = new THREE.Mesh(BufferGeometryUtils.mergeBufferGeometries(geos), lam(col)); geos.forEach(g => g.dispose());
+  m.position.set(BON.x0 + x, 0, z); m.castShadow = true; scene.add(m);
+  const hx = BON.x0 + x, h_ = { type: 'bloco', z, x: hx, rad: w / 2 + 0.4, reset() {}, upd() {
+    const dx = sof.x - hx, dz = sof.z - z, ox = w / 2 + 0.38 - Math.abs(dx), oz = dp / 2 + 0.38 - Math.abs(dz);
+    if (sof.y < h - 0.05 && ox > 0 && oz > 0) { if (oz < ox) sofiaBump(0, dz >= 0 ? 1 : -0.2); else sofiaBump(dx, 0.4); }
+  } };
+  bonus.hz.push(h_); return h_;
+}
+let BALL_TEX = null;
+function sBola(d, x, ph, amp) {                                            // bola de praia quicando (a sombra no chão avisa onde cai)
+  BALL_TEX = BALL_TEX || ballTex(); const z = -d, ALT = 2.0;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshLambertMaterial({ map: BALL_TEX })); m.castShadow = true; scene.add(m);
+  const dec = new THREE.Mesh(new THREE.CircleGeometry(0.9, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false, fog: false }));
+  dec.rotation.x = -Math.PI / 2; scene.add(dec);
+  const h = { type: 'bola', z, x: BON.x0 + x, rad: 1.1, reset() { h.upd(); }, upd() {
+    const u = (bonus.clock * 0.6 + ph) % 1, y = 0.75 + 4 * ALT * u * (1 - u);
+    h.x = BON.x0 + x + amp * Math.sin(bonus.clock * 0.7 + ph * 6.28);
+    const sq = u < 0.07 || u > 0.93 ? 0.86 : 1; m.position.set(h.x, y - (1 - sq) * 0.75, z); m.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq)); m.rotation.y += 0.05; m.rotation.x = u * 6;
+    dec.position.set(h.x, 0.04, z); const s = 1.1 - (y - 0.75) / (ALT * 1.6); dec.scale.set(s, s, s); dec.material.opacity = 0.12 + 0.25 * s;
+    if (Math.hypot(sof.x - h.x, sof.z - z) < 1.1 && y - 0.75 < sof.y + 1.3 && y + 0.75 > sof.y + 0.1) sofiaBump(sof.x - h.x, sof.z - z);
+  } };
+  bonus.hz.push(h); return h;
+}
+function sPiao(d, x, amp, sp, ph, col) {                                   // pião girando que passeia de um lado ao outro
+  const z = -d, g = new THREE.Group(), giro = new THREE.Group(); scene.add(g); g.add(giro);
+  mesh3(new THREE.CylinderGeometry(0.85, 0.55, 0.5, 16), col, 0, 1.05, 0, giro); mesh3(new THREE.CylinderGeometry(0.55, 0.1, 0.55, 16), '#ffffff', 0, 0.55, 0, giro);
+  mesh3(new THREE.TorusGeometry(0.85, 0.07, 6, 20), '#ffd23f', 0, 1.3, 0, giro).rotation.x = Math.PI / 2;
+  mesh3(new THREE.CylinderGeometry(0.1, 0.1, 0.4, 8), '#7a5230', 0, 1.55, 0, giro); mesh3(new THREE.SphereGeometry(0.17, 10, 8), '#ff5a5f', 0, 1.8, 0, giro);
+  mesh3(new THREE.BoxGeometry(0.22, 0.12, 0.22), '#2b2540', 0.78, 1.3, 0, giro);
+  const h = { type: 'piao', z, x: BON.x0 + x, rad: 1.15, reset() { h.upd(); }, upd() {
+    h.x = BON.x0 + x + amp * Math.sin(bonus.clock * sp + ph);
+    g.position.set(h.x, 0, z); giro.rotation.y = bonus.clock * 11 + ph; g.rotation.z = 0.12 * Math.sin(bonus.clock * 7 + ph); g.rotation.x = 0.1 * Math.cos(bonus.clock * 7 + ph);
+    if (Math.hypot(sof.x - h.x, sof.z - z) < 1.15 && sof.y < 1.25) sofiaBump(sof.x - h.x, sof.z - z);
+  } };
+  bonus.hz.push(h); return h;
+}
+function sBambole(d, x, amp, sp, ph, ca, cb) {                             // bambolê deslizando no chão: é só pular por cima
+  const z = -d, g = new THREE.Group(), giro = new THREE.Group(); scene.add(g); g.add(giro);
+  const meia = (c, r0) => { const t = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.15, 10, 20, Math.PI), lam(c)); t.rotation.x = Math.PI / 2; t.rotation.z = r0; t.castShadow = true; giro.add(t); };
+  meia(ca, 0); meia(cb, Math.PI); giro.position.y = 0.16;
+  const h = { type: 'bambole', z, x: BON.x0 + x, rad: 1.6, reset() { h.upd(); }, upd() {
+    h.x = BON.x0 + x + amp * Math.sin(bonus.clock * sp + ph);
+    g.position.set(h.x, 0, z); giro.rotation.y = bonus.clock * 3 + ph; g.rotation.z = 0.07 * Math.sin(bonus.clock * 5 + ph);
+    const dx = sof.x - h.x, dz = sof.z - z;
+    if (Math.abs(Math.hypot(dx, dz) - 1.15) < 0.5 && sof.y < 0.4) sofiaBump(dx, dz);
+  } };
+  bonus.hz.push(h); return h;
+}
+function sofiaHazards() {
+  // blocos de montar (de baixo, em fileiras com vãos), bolas quicando, piões e bambolês: do mais simples ao mais cheio
+  sBloco(32, -2.8, 0.8); sBloco(32, 2.8, 0.8);
+  sBloco(46, -3.4, 0.8); sBloco(46, 0, 0.8); sBloco(46, 3.4, 0.8);
+  sBloco(60, -3.6, 0.8); sBloco(60, -1.2, 0.8); sBloco(60, 1.2, 0.8); sBloco(60, 3.6, 0.8);
+  sBloco(74, -2.4, 0.9); sBloco(74, 2.4, 0.9);
+  sBola(92, -2.0, 0.0, 1.2); sBola(100, 2.2, 0.4, 1.2);
+  sBola(112, -3.0, 0.0, 1.0); sBola(112, 1.0, 0.5, 1.0);
+  sBola(124, -3.0, 0.0, 0.8); sBola(124, 0, 0.33, 0.8); sBola(124, 3.0, 0.66, 0.8);
+  sPiao(140, 0, 2.6, 1.3, 0, '#ff5a5f');
+  sPiao(152, -2.4, 1.6, 1.5, 0, '#4aa3ff'); sPiao(152, 2.4, 1.6, 1.5, Math.PI, '#a45ee0');
+  sPiao(166, 0, 3.0, 1.6, 1, '#3ddc97');
+  sPiao(178, -2.0, 1.8, 1.7, 0, '#ff8a3d'); sPiao(178, 2.0, 1.8, 1.7, Math.PI, '#ff7eb6');
+  sBambole(194, 0, 2.8, 1.2, 0, '#ff5a5f', '#ffd23f');
+  sBambole(204, -2.0, 1.9, 1.5, 0, '#4aa3ff', '#ffffff'); sBambole(204, 2.0, 1.9, 1.5, Math.PI, '#a45ee0', '#ffd23f');
+  sBambole(214, 0, 3.0, 1.4, 1, '#3ddc97', '#ffffff'); sBola(214, -3.0, 0.2, 0.8);
+  sBambole(226, -2.4, 1.6, 1.6, 0, '#ff8a3d', '#ffffff'); sBambole(226, 2.4, 1.6, 1.6, Math.PI, '#ff7eb6', '#ffd23f');
+  sBloco(240, -3.6, 0.8); sBloco(240, -1.2, 0.8); sBloco(240, 1.2, 0.8); sBloco(240, 3.6, 0.8);
+}
+
+/* a Sofia: 11 anos, maria-chiquinha e vestido colorido */
+function buildSofia() {
+  const g = new THREE.Group(), skin = lam('#ffd2ac'), cabelo = lam('#5a3418');
+  const add = (m, x, y, z, p) => { m.position.set(x, y, z); m.castShadow = true; (p || g).add(m); return m; };
+  const S = (r, w, h) => new THREE.SphereGeometry(r, w || 18, h || 14);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.56, 0.22, 20), lam('#ffd23f')), 0, 0.5, 0);          // saia em três faixas de cor
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.22, 20), lam('#4cc9f0')), 0, 0.7, 0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.36, 0.34, 20), lam('#ff5fa2')), 0, 0.97, 0);
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 20), lam('#ffffff')), 0, 0.84, 0).rotation.x = Math.PI / 2;   // faixa na cintura
+  add(new THREE.Mesh(S(0.36, 24, 18), skin), 0, 1.38, 0);                                                      // cabeça
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), cabelo), 0, 1.42, -0.04);   // cabelo
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.1), cabelo), 0, 1.58, 0.28);                           // franja
+  const eg = S(0.055, 10, 8), em = lam('#1b1b2f');
+  add(new THREE.Mesh(eg, em), -0.13, 1.38, 0.33); add(new THREE.Mesh(eg, em), 0.13, 1.38, 0.33);
+  add(new THREE.Mesh(S(0.05, 8, 6), lam('#f0a77c')), 0, 1.3, 0.36);
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 10, Math.PI), lam('#c24a4a')), 0, 1.24, 0.34).rotation.z = Math.PI;   // sorriso
+  [-1, 1].forEach(s => add(new THREE.Mesh(S(0.06, 8, 6), lam('#ff9fb8')), s * 0.24, 1.28, 0.28));             // bochechas
+  const tran = sx => {                                                                                       // maria-chiquinha: rabinho preso por uma liga colorida
+    const p = new THREE.Group(); p.position.set(sx * 0.42, 1.48, -0.02); g.add(p);
+    add(new THREE.Mesh(S(0.08, 10, 8), lam(sx < 0 ? '#ff5a5f' : '#4aa3ff')), 0, 0, 0, p);
+    add(new THREE.Mesh(S(0.14, 12, 10), cabelo), sx * 0.04, -0.2, 0, p).scale.set(1, 1.9, 1);
+    return p;
+  };
+  const pigL = tran(-1), pigR = tran(1);
+  const mkArm = sx => {
+    const a = new THREE.Group(); a.position.set(sx * 0.34, 1.1, 0);
+    add(new THREE.Mesh(S(0.12, 12, 10), lam('#ff5fa2')), 0, -0.14, 0, a); add(new THREE.Mesh(S(0.1, 12, 10), skin), 0, -0.36, 0, a);
+    g.add(a); return a;
+  };
+  const armL = mkArm(-1), armR = mkArm(1);
+  const mkFoot = sx => {
+    const f = new THREE.Group(); f.position.set(sx * 0.15, 0.2, 0);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 8), skin), 0, 0.02, 0, f);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.32), lam('#e84393')), 0, -0.1, 0.05, f);
+    g.add(f); return f;
+  };
+  const footL = mkFoot(-1), footR = mkFoot(1);
+  const lab = makeLabel(SOFIA.nome, '#e84393', 1.7, 0.43); lab.position.y = 2.2; g.add(lab);
+  g.scale.set(0.92, 0.92, 0.92); g.visible = false; scene.add(g);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color('#e84393'), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+  ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; ring.visible = false; scene.add(ring);
+  bonus.char = { g, armL, armR, footL, footR, pigL, pigR, ring };
+}
+
+/* o último bloco (cópia do bloco do mundo principal) preso por 8 balões */
+function sofiaFinale() {
+  const X0 = BON.x0, pal = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.2, 40), lam('#ffffff'));
+  pal.position.set(X0, 0.1, BON.zb + 1); pal.receiveShadow = true; scene.add(pal);
+  const anel = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.22, 8, 48), lam('#ffd23f')); anel.rotation.x = Math.PI / 2; anel.position.set(X0, 0.2, BON.zb + 1); scene.add(anel);
+  const blk = new THREE.Mesh(new THREE.BoxGeometry(BS, BS, BS), blockMats(TEX.locked, '#000000'));
+  blk.scale.set(1.8, 1.8, 1.8); blk.position.set(X0, 0.2 + BS * 0.9, BON.zb); blk.castShadow = true; scene.add(blk); bonus.blk = blk;
   for (let k = 0; k < BON.n; k++) {
     const g = new THREE.Group(), col = BCOL[k % BCOL.length];
     mesh3(new THREE.SphereGeometry(0.95, 16, 12), col, 0, 0, 0, g).scale.y = 1.2;
@@ -1358,25 +1703,52 @@ function buildBonus() {
     bonus.balloons.push({ g, str, col, k, popped: false });
   }
 }
-function xPressed() {              // ✕ do PS4 (botão 0) de qualquer controle, ou Espaço/Enter no teclado; só conta o momento em que aperta
-  let hit = false;
+function buildBonus() {
+  if (!BONUS_LIGADO) return;
+  sofiaWorld(); sofiaHazards(); buildSofia(); sofiaFinale();
+}
+
+/* entrada da Sofia: analógico esquerdo (ou direcional) anda, ✕ pula; vale qualquer controle ligado. O teclado também serve (setas/WASD + Espaço/Enter). */
+function sofiaInput() {
+  const o = { ax: 0, ay: 0, jump: false, edge: false, act: false };
   const gp = navigator.getGamepads ? navigator.getGamepads() : [];
+  let best = 0;
   for (const pad of gp) {
     if (!pad || !pad.connected) continue;
-    const d = !!(pad.buttons[0] && pad.buttons[0].pressed), k = 'p' + pad.index;
-    if (d && !bonus.prev[k]) hit = true; bonus.prev[k] = d;
+    const b = i => !!(pad.buttons[i] && pad.buttons[i].pressed);
+    let ax = pad.axes[0] || 0, ay = pad.axes[1] || 0; const m = Math.hypot(ax, ay);
+    if (m < 0.22) { ax = 0; ay = 0; } else { const k = Math.min(1, ((m - 0.22) / 0.78) * 1.15); ax = ax / m * k; ay = ay / m * k; }
+    if (b(14)) ax = -1; if (b(15)) ax = 1; if (b(12)) ay = -1; if (b(13)) ay = 1;
+    if (Math.hypot(ax, ay) > best) { best = Math.hypot(ax, ay); o.ax = ax; o.ay = ay; }
+    const d = b(0), k = 'p' + pad.index;
+    if (d) o.jump = true; if (d && !bonus.prev[k]) o.edge = true; bonus.prev[k] = d;
+    if (pad.buttons.some(x => x && x.pressed)) o.act = true;
   }
-  for (const c of ['Space', 'Enter']) { const d = keys.has(c); if (d && !bonus.prev[c]) hit = true; bonus.prev[c] = d; }
-  return hit;
+  const kb = c => keys.has(c);
+  const kx = (kb('KeyD') || kb('ArrowRight') ? 1 : 0) - (kb('KeyA') || kb('ArrowLeft') ? 1 : 0), ky = (kb('KeyS') || kb('ArrowDown') ? 1 : 0) - (kb('KeyW') || kb('ArrowUp') ? 1 : 0);
+  if (kx || ky) { o.ax = kx; o.ay = ky; }
+  for (const c of ['Space', 'Enter']) { const d = kb(c); if (d) o.jump = true; if (d && !bonus.prev[c]) o.edge = true; bonus.prev[c] = d; }
+  if (o.ax || o.ay || o.jump || kb('KeyE') || kb('ShiftRight')) o.act = true;
+  return o;
+}
+function sofiaThreat() {                               // tem algo vindo na frente dela, perto o bastante para pular agora?
+  for (const h of bonus.hz) {
+    const ahead = sof.z - h.z;
+    if (ahead > 0.3 && ahead < 2.5 && Math.abs(h.x - sof.x) < h.rad + 0.7) return true;
+  }
+  return false;
 }
 function bonusStart() {
-  bonus.on = true; bonus.fin = false; bonus.t = 0; bonus.popped = 0; bonus.autoT = 0;
+  bonus.on = true; bonus.fin = false; bonus.ph = 'run'; bonus.t = 0; bonus.clock = 0; bonus.idle = 0; bonus.auto = false; bonus.popped = 0; bonus.autoT = 0; bonus.endT = 0; bonus.bumps = 0; bonus.jumps = 0; bonus.prog = 0;
   bonus.balloons.forEach(b => { b.popped = false; });
   bonus.order = bonus.balloons.map((_, i) => i); for (let i = bonus.order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0, t = bonus.order[i]; bonus.order[i] = bonus.order[j]; bonus.order[j] = t; }
-  bonus.prev = {}; xPressed();                              // anota o que já está apertado, para não estourar um balão sem querer
-  const z = blocks[5].z + 4.5;                              // perto o bastante do bloco para os dois aparecerem inteiros na câmera do bônus
-  players.forEach((p, i) => { p.x = i ? 3 : -3; p.z = z; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.safe = { x: p.x, y: 0, z }; });
-  snapCamera(); flash = 0.6; sfx.open(); aviso('Agora é a vez da irmã mais velha!', 2.6);
+  bonus.prev = {}; sofiaInput();                        // anota o que já está apertado, para não pular nem estourar sem querer
+  Object.assign(sof, { x: BON.x0, y: 0, z: 1.5, vx: 0, vy: 0, vz: 0, ground: true, coyote: 0, jbuf: 0, jumped: false, stun: 0, invul: 0, face: Math.PI, anim: 0, wob: 0, hop: 0 });
+  bonus.hz.forEach(h => h.reset());
+  if (bonus.blk) { bonus.blk.material = blockMats(TEX.locked, '#000000'); bonus.blk.position.y = 0.2 + BS * 0.9; }
+  const zp = blocks[5].z + 4.5;                         // quando voltarem, os dois já estão perto do último bloco
+  players.forEach((p, i) => { p.x = i ? 3 : -3; p.z = zp; p.y = 0.4; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.ground = null; p.stun = 0; p.invul = 0; p.safe = { x: p.x, y: 0, z: zp }; });
+  snapCamera(); flash = 0.6; sfx.open(); aviso('Agora é a vez da ' + SOFIA.nome + ', a irmã mais velha!', 3.4);
 }
 function popNext() {
   const k = bonus.order.find(i => !bonus.balloons[i].popped); if (k === undefined) return;
@@ -1387,46 +1759,127 @@ function popNext() {
     emit(x, y, z, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 2, Math.sin(a) * Math.cos(e) * sp, cols[j % 3], 0.9, 1.3 + Math.random() * 0.8, 6);
   }
   b.g.visible = b.str.visible = false; sfx.pop(); rumbleAll(0.3, 0.6, 110);
-  if (bonus.popped >= BON.n) { bonus.fin = true; bonus.endT = 1.2; sfx.open(); const b5 = blocks[5]; sparkle(b5.x, b5.y, b5.z, 40); aviso('O último bloco foi liberado!', 2.6); }
+  if (bonus.popped >= BON.n) {
+    bonus.fin = true; bonus.endT = 2.0; sfx.open(); sfx.fanfare();
+    if (bonus.blk) { bonus.blk.material = blockMats(TEX.active, '#3a2a00'); sparkle(bonus.blk.position.x, bonus.blk.position.y, bonus.blk.position.z, 50); }
+    aviso('O último bloco foi liberado!', 2.4);
+  }
 }
 function bonusFinish() {
-  bonus.on = false; bonus.fin = false; bonus.done = true; bonus.pending = false;
+  bonus.on = false; bonus.fin = false; bonus.ph = 'off'; bonus.done = true; bonus.pending = false;
   bonus.balloons.forEach(b => { b.popped = true; b.g.visible = b.str.visible = false; });
+  if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
+  snapCamera(); flash = 0.7; sfx.fanfare();
+  say('Papai e Mamãe voltaram! Agora o último bloco!', 3);
 }
 function bonusSkip() {                                   // ensaio (N) e atalho de emergência
   if (bonus.pending) { bonus.pending = false; bonus.done = true; return; }
   if (bonus.on) bonusFinish();
 }
+function sofiaStep(dt) {
+  const s = sof, I = sofiaInput(), fase = bonus.ph;
+  if (I.act) bonus.idle = 0; else bonus.idle += dt;
+  bonus.auto = bonus.idle >= BON.idle;
+  let mx = I.ax, mz = I.ay, jump = I.edge, hold = I.jump;
+  const carry = fase === 'run' && bonus.t > BON.cap;     // rede de segurança: passou de 1 minuto, ela é levada até o fim
+  if (fase === 'run' && (bonus.auto || carry)) {
+    mx = clamp((BON.x0 - s.x) * 0.7, -1, 1); mz = -(carry ? 1.6 : BON.auto / BON.run);
+    hold = true;                                         // o piloto automático sempre faz o pulo inteiro
+    if (s.ground && !carry && sofiaThreat()) jump = true;
+  } else if (fase !== 'run') {                           // 'walk' e 'pop': vai sozinha até o bloco
+    const dx = BON.x0 - s.x, dz = BON.stand - s.z, l = Math.hypot(dx, dz);
+    mx = l > 0.25 ? dx / l * 0.8 : 0; mz = l > 0.25 ? dz / l * 0.8 : 0; jump = false; hold = false;
+    if (fase === 'walk' && l <= 0.3) { bonus.ph = 'pop'; bonus.autoT = 1.0; }
+  }
+  const stunned = s.stun > 0; if (stunned) s.stun -= dt;
+  if (s.invul > 0) s.invul -= dt; if (s.wob > 0) s.wob -= dt;
+  const len = Math.hypot(mx, mz); if (len > 1) { mx /= len; mz /= len; }
+  const spd = carry ? BON.run * 1.7 : BON.run;
+  if (!stunned) { const k = 1 - Math.exp(-(s.ground ? 16 : 6) * dt); s.vx += (mx * spd - s.vx) * k; s.vz += (mz * spd - s.vz) * k; }
+  else { const f = Math.exp(-5 * dt); s.vx *= f; s.vz *= f; }
+  if (jump && !stunned && fase === 'run') s.jbuf = 0.13; else s.jbuf = Math.max(0, s.jbuf - dt);
+  s.coyote = s.ground ? 0.1 : Math.max(0, s.coyote - dt);
+  if (s.jbuf > 0 && s.coyote > 0 && !stunned) { s.vy = JUMP; s.jbuf = 0; s.coyote = 0; s.ground = false; s.jumped = true; sfx.jump(); dust(s); bonus.jumps++; }
+  if (!hold && s.vy > 3.5 && s.jumped && !stunned) s.vy = 3.5;
+  s.vy = Math.max(-26, s.vy - GRAV * dt);
+  s.x = clamp(s.x + s.vx * dt, BON.x0 - BON.hw, BON.x0 + BON.hw); s.z = Math.min(s.z + s.vz * dt, 3);   // sem buracos: o chão é contínuo
+  s.y += s.vy * dt;
+  if (s.y <= 0) { if (!s.ground && s.vy < -7) { sfx.land(); dust(s); } s.y = 0; s.vy = 0; s.ground = true; s.jumped = false; } else s.ground = false;
+  bonus.prog = clamp(-s.z / BON.len, 0, 1);
+  if (fase === 'run') {
+    if (!carry) bonus.hz.forEach(h => h.upd());
+    if (s.z <= -BON.len) { bonus.ph = 'walk'; sfx.letter(2); sparkle(s.x, 1.5, s.z, 40); aviso('Chegou! Agora estoure os balões!', 2.6); }
+  } else if (fase === 'pop' && !bonus.fin) {
+    if (s.hop > 0) s.hop -= dt;
+    if (I.edge) { popNext(); s.hop = 0.35; if (s.ground) { s.vy = 5.5; s.ground = false; } }
+    else if (bonus.auto) { bonus.autoT -= dt; if (bonus.autoT <= 0) { popNext(); s.hop = 0.35; if (s.ground) { s.vy = 5.5; s.ground = false; } bonus.autoT = 0.6; } }
+  }
+}
 function bonusUpdate(dt) {
   if (bonus.pending) { bonus.t -= dt; if (bonus.t <= 0) { bonus.pending = false; bonusStart(); } return; }
   if (!bonus.on) return;
-  if (bonus.fin) { bonus.endT -= dt; if (bonus.endT <= 0) bonusFinish(); return; }
   bonus.t += dt;
-  if (xPressed()) popNext();
-  if (bonus.t >= BON.secs - 2.5) { bonus.autoT -= dt; if (bonus.autoT <= 0) { popNext(); bonus.autoT = 0.12; } }   // ninguém apertou: estoura sozinho
+  if (bonus.ph === 'run') bonus.clock += dt;
+  if (bonus.fin) { bonus.endT -= dt; if (bonus.endT <= 0) { bonusFinish(); return; } }
+  sofiaStep(dt);
 }
 function bonusHint() {
   if (bonus.fin) return 'O último bloco foi liberado!';
-  return 'Irmã mais velha: só o botão ✕ estoura os balões! (' + bonus.popped + '/' + BON.n + ') · termina sozinho em ' + Math.max(0, Math.ceil(BON.secs - bonus.t)) + ' s';
+  if (bonus.ph === 'walk') return 'Chegou! Agora é só estourar os balões.';
+  if (bonus.ph === 'pop') return SOFIA.nome + ': aperte ✕ para estourar os balões! (' + bonus.popped + '/' + BON.n + ')';
+  if (bonus.auto) return SOFIA.nome + ' segue sozinha! Mexa o analógico para assumir.';
+  return SOFIA.nome + ': analógico anda, ✕ pula. Bater num brinquedo só empurra um pouco!';
 }
-function bonusFrame() {                                  // balões bobeando em volta do último bloco, presos a ele por fios
-  const b5 = blocks[5];
+function bonusFrame(dt) {                                // Sofia, trenzinho e balões (só desenho; a lógica está em bonusUpdate)
+  const c = bonus.char; if (!c) return;
+  const s = sof, g = c.g, on = bonus.on;
+  g.visible = on && !(s.invul > 0 && Math.floor(T * 14) % 2); c.ring.visible = on;
+  if (on) {
+    g.position.set(s.x, s.y, s.z);
+    const sp = Math.hypot(s.vx, s.vz);
+    if (bonus.ph === 'pop' || bonus.fin) { let d = Math.PI - g.rotation.y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.rotation.y += d * Math.min(1, 8 * dt); }
+    else if (sp > 0.8 && s.stun <= 0) {
+      const ty = Math.atan2(s.vx, s.vz); let d = ty - g.rotation.y;
+      while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      g.rotation.y += d * Math.min(1, 14 * dt);
+    }
+    s.anim += sp * dt * 1.7;
+    const air = !s.ground, sw = air ? 0.5 : Math.sin(s.anim * 2.6) * Math.min(1, sp / 4);
+    c.footL.position.z = sw * 0.25; c.footR.position.z = -sw * 0.25;
+    c.armL.rotation.x = air ? -2.4 : -sw * 0.9; c.armR.rotation.x = air ? -2.4 : sw * 0.9;
+    if (bonus.ph === 'pop' || bonus.fin) { c.armL.rotation.x = c.armR.rotation.x = -2.6 + (s.hop > 0 ? 0.4 : 0); }
+    c.pigL.rotation.z = 0.12 + sw * 0.3 + Math.min(0.5, sp * 0.03); c.pigR.rotation.z = -0.12 + sw * 0.3 - Math.min(0.5, sp * 0.03);   // as chiquinhas balançam
+    const st = clamp(s.vy * 0.012, -0.1, 0.12), k = 0.92;
+    g.scale.set(k * (1 - st * 0.6), k * (1 + st), k * (1 - st * 0.6));
+    g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                                                  // balança ao bater num brinquedo
+    g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
+    c.ring.position.set(s.x, 0.04, s.z); const rk = clamp(1 - s.y * 0.08, 0.55, 1); c.ring.scale.set(rk, rk, rk);
+  }
+  if (bonus.train) { bonus.train.position.z = -(BON.len + 70) + ((T * 9) % (BON.len + 100)); bonus.train.visible = true; }
+  const blk = bonus.blk;
   bonus.balloons.forEach(b => {
-    if (!bonus.on || b.popped) { b.g.visible = false; b.str.visible = false; return; }
-    const a = b.k * (Math.PI * 2 / BON.n) + 0.3 + Math.sin(T * 0.4 + b.k) * 0.12, r = 3.8 + (b.k % 2) * 1.5;
-    const x = b5.x + Math.cos(a) * r, y = b5.y + 2.2 + (b.k % 3) * 0.9 + Math.sin(T * 1.3 + b.k * 1.7) * 0.35, z = b5.z + Math.sin(a) * r * 0.6;
+    if (!on || b.popped || !blk) { b.g.visible = false; b.str.visible = false; return; }
+    const a = b.k * (Math.PI * 2 / BON.n) + 0.3 + Math.sin(T * 0.4 + b.k) * 0.12, r = 4.4 + (b.k % 2) * 1.6;
+    const x = blk.position.x + Math.cos(a) * r, y = blk.position.y + 3.0 + (b.k % 3) * 1.0 + Math.sin(T * 1.3 + b.k * 1.7) * 0.35, z = blk.position.z + Math.sin(a) * r * 0.6;
     b.g.position.set(x, y, z); b.g.visible = true;
-    bV1.set(b5.x, b5.y + BS / 2 - 0.1, b5.z); bV2.set(x, y - 1.2, z); bV3.subVectors(bV2, bV1);
+    bV1.set(blk.position.x, blk.position.y + BS * 0.9 - 0.1, blk.position.z); bV2.set(x, y - 1.2, z); bV3.subVectors(bV2, bV1);
     const len = bV3.length(); b.str.position.copy(bV1).addScaledVector(bV3, 0.5); b.str.scale.set(1, len, 1);
     b.str.quaternion.setFromUnitVectors(V_UP, bV3.normalize()); b.str.visible = true;
   });
+}
+function uiSofia() {
+  const on = bonus.on && bonus.ph === 'run';
+  $('sprog').classList.toggle('on', on);
+  if (on) $('sprogf').style.width = Math.round(bonus.prog * 100) + '%';
 }
 
 function novidadesReset() {                              // resetGame (R depois da revelação, novo jogo)
   pistas.pending = pistas.on = pistas.done = false; pistas.ph = 'off'; pistas.t = 0; pistas.k = 1; pistas.wait = 0;
   lanes.forEach(laneReset);
-  bonus.pending = bonus.on = bonus.done = bonus.fin = false; bonus.t = 0; bonus.popped = 0;
+  bonus.pending = bonus.on = bonus.done = bonus.fin = false; bonus.ph = 'off'; bonus.t = 0; bonus.clock = 0; bonus.idle = 0; bonus.auto = false; bonus.popped = 0; bonus.bumps = 0; bonus.jumps = 0; bonus.prog = 0;
   bonus.balloons.forEach(b => { b.popped = false; b.g.visible = b.str.visible = false; });
+  bonus.hz.forEach(h => h.reset());
+  if (bonus.char) { bonus.char.g.visible = false; bonus.char.ring.visible = false; }
   avisoT = 0; $('aviso').classList.remove('on'); $('split').classList.remove('on');
 }
 
@@ -1478,7 +1931,11 @@ function camTargets(out) {
     px = b5.x + Math.sin(ang) * 15 * e + px * (1 - e) * 0.5; pz = b5.z + Math.cos(ang) * 15 * e + (pz - b5.z) * (1 - e);
     py = 6.5 + 1.5 * Math.sin(rt * 0.4); lx = b5.x; ly = b5.y + 1.5 - 1.5 * e; lz = b5.z;
   }
-  if (bonus.on) { px = b5.x; py = 8.5; pz = b5.z + 18; lx = b5.x; ly = 4.8; lz = b5.z + 1; }   // bônus: o bloco e os balões ocupam a tela
+  if (bonus.on) {                                   // bônus da Sofia: câmera só dela, no cenário dela (longe do mundo principal)
+    const s = sof, X0 = BON.x0, sy = Math.max(s.y, 0);
+    if (bonus.ph === 'run') { px = X0 + (s.x - X0) * 0.55; py = sy + 5.8; pz = s.z + 10.5; lx = X0 + (s.x - X0) * 0.8; ly = sy + 1; lz = s.z - 4; }
+    else { px = X0; py = 9.4; pz = BON.zb + 21; lx = X0; ly = 3.4; lz = BON.zb + 2; }   // no fim, o bloco e os balões ocupam a tela
+  }
   out.p.set(px, py, pz); out.l.set(lx, ly, lz);
 }
 const ct = { p: new THREE.Vector3(), l: new THREE.Vector3() };
@@ -1500,19 +1957,19 @@ function frame(dt) {
     const air = !p.ground, sw = air ? 0.5 : Math.sin(p.anim * 2.6) * Math.min(1, sp / 4);
     o.footL.position.z = sw * 0.25; o.footR.position.z = -sw * 0.25;
     o.armL.rotation.x = air ? -2.4 : -sw * 0.9; o.armR.rotation.x = air ? -2.4 : sw * 0.9;
-    if ((state === 'reveal' && revealed) || bonus.on) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }   // comemorando (no bônus, torcendo pela irmã)
+    if (state === 'reveal' && revealed) { o.armL.rotation.x = o.armR.rotation.x = -2.6; }   // comemorando
     const st = clamp(p.vy * 0.012, -0.1, 0.12);
     g.scale.set(1 - st * 0.6, 1 + st, 1 - st * 0.6);
     if (p.flat > 0) { p.flat -= dt; const f = Math.min(1, p.flat * 3); g.scale.set(1 + 0.35 * f, 1 - 0.6 * f, 1 + 0.35 * f); }   // amassado por um obstáculo grande
     g.position.y += air ? 0 : Math.abs(Math.sin(p.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
-    g.visible = !(p.invul > 0 && Math.floor(T * 14) % 2);
+    g.visible = !bonus.on && !(p.invul > 0 && Math.floor(T * 14) % 2);   // no bônus da Sofia os pais saem de cena
     // anel no chão
     let gy = null;
     for (const s of solids) {
       if (s.block !== null || s.off) continue;
       if (Math.abs(p.x - s.x) < s.hx + 0.2 && Math.abs(p.z - s.z) < s.hz + 0.2) { const tp = s.y + s.hy; if (tp <= p.y + 0.05 && (gy === null || tp > gy)) gy = tp; }
     }
-    p.ring.visible = gy !== null && !!state && state !== 'secret';
+    p.ring.visible = gy !== null && !!state && state !== 'secret' && !bonus.on;
     if (gy !== null) { p.ring.position.set(p.x, gy + 0.04, p.z); const k = clamp(1 - (p.y - gy) * 0.08, 0.55, 1); p.ring.scale.set(k, k, k); }
   });
   /* fio de contas entre os dois */
@@ -1521,7 +1978,7 @@ function frame(dt) {
     const u = (k + 0.5) / beads.length, sag = Math.max(0, (LEASH - dist)) * 0.07 * 4 * u * (1 - u) * 1.0;
     m.position.set(a.x + (b.x - a.x) * u, a.y + 0.9 + (b.y - a.y) * u - Math.min(sag, 1.6), a.z + (b.z - a.z) * u);
     m.material.color.set(ten > 0.55 ? (k % 2 ? '#ff5252' : '#ffffff') : PCOL[k % 2].color);
-    m.visible = (state === 'play' || state === 'countdown') && !pistas.on;
+    m.visible = (state === 'play' || state === 'countdown') && !pistas.on && !bonus.on;
   });
   /* blocos */
   blocks.forEach(bk => {
@@ -1558,7 +2015,8 @@ function frame(dt) {
   /* sol e câmera */
   const a2 = players[0], b2 = players[1];
   const mx = (a2.x + b2.x) / 2, mz = (a2.z + b2.z) / 2;
-  sun.position.set(mx + 20, 42, mz + 16); sun.target.position.set(mx, 0, mz);
+  const fx = bonus.on ? sof.x : mx, fz = bonus.on ? sof.z : mz;       // a sombra do sol acompanha quem aparece na tela
+  sun.position.set(fx + 20, 42, fz + 16); sun.target.position.set(fx, 0, fz);
   if (!(pistas.on && pistas.ph !== 'merge')) {          // nas pistas a câmera principal fica parada até as telas se juntarem
     camTargets(ct);
     const k = 1 - Math.exp(-3.2 * dt);
@@ -1617,6 +2075,7 @@ function stageHint() {
   }
 }
 function ui() {
+  uiSofia();
   const showHud = state === 'play' || state === 'reveal' || state === 'countdown';
   $('hud').classList.toggle('on', showHud);
   $('tag').classList.toggle('on', REHEARSAL && state !== 'secret');
