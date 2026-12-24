@@ -572,11 +572,20 @@ function confetti(x, y, z, n, spread) {
     emit(x, y, z, Math.cos(a) * sp, up, Math.sin(a) * sp, cols[(Math.random() * cols.length) | 0], 0.9 + Math.random() * 0.9, 4 + Math.random() * 3, 7);
   }
 }
+// Confete perto da lente vira quadrado gigante: a menos de CONF_PERTO m da câmera a partícula some e,
+// até CONF_LONGE m, vai aparecendo aos poucos (ver updateParticles). A chuva nem nasce dentro dessa zona.
+const CONF_PERTO = 5, CONF_LONGE = 10;
 function rainConfetti(cx, cz, n) {
-  const cols = palette();
-  for (let k = 0; k < n; k++)
-    emit(cx + (Math.random() - .5) * 30, 8 + Math.random() * 5, cz + (Math.random() - .5) * 30, (Math.random() - .5) * 1.5, -1 - Math.random(), (Math.random() - .5) * 1.5,
+  const cols = palette(), cp = camera.position;
+  for (let k = 0; k < n; k++) {
+    let x, y, z;
+    for (let t = 0; t < 8; t++) {   // se nascer colado na câmera, sorteia de novo: a quantidade de confete é a mesma
+      x = cx + (Math.random() - .5) * 30; y = 8 + Math.random() * 5; z = cz + (Math.random() - .5) * 30;
+      if (Math.hypot(x - cp.x, y - cp.y, z - cp.z) > CONF_LONGE) break;
+    }
+    emit(x, y, z, (Math.random() - .5) * 1.5, -1 - Math.random(), (Math.random() - .5) * 1.5,
       cols[(Math.random() * cols.length) | 0], 0.9 + Math.random() * 0.9, 6, 0.4);
+  }
 }
 function sparkle(x, y, z, n) {
   for (let k = 0; k < (n || 16); k++) {
@@ -598,6 +607,7 @@ function dust(p) {
   }
 }
 function updateParticles(dt) {
+  const cp = camera.position, perto2 = CONF_LONGE * CONF_LONGE;
   for (let i = 0; i < NP; i++) {
     if (PA.life[i] <= 0) { if (PA.vis[i]) { PA.vis[i] = 0; dummy.scale.set(0, 0, 0); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); } continue; }
     PA.life[i] -= dt;
@@ -605,7 +615,9 @@ function updateParticles(dt) {
     const drag = Math.exp(-0.7 * dt); PA.vx[i] *= drag; PA.vz[i] *= drag;
     PA.x[i] += PA.vx[i] * dt; PA.y[i] += PA.vy[i] * dt; PA.z[i] += PA.vz[i] * dt;
     PA.rx[i] += PA.wx[i] * dt; PA.ry[i] += PA.wy[i] * dt; PA.rz[i] += PA.wz[i] * dt;
-    const sc = PA.size[i] * Math.min(1, PA.life[i] / 0.35);
+    let sc = PA.size[i] * Math.min(1, PA.life[i] / 0.35);
+    const dx = PA.x[i] - cp.x, dy = PA.y[i] - cp.y, dz = PA.z[i] - cp.z, d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < perto2) { const u = Math.max(0, (Math.sqrt(d2) - CONF_PERTO) / (CONF_LONGE - CONF_PERTO)); sc *= u * u * (3 - 2 * u); }   // some perto da lente
     dummy.position.set(PA.x[i], PA.y[i], PA.z[i]); dummy.rotation.set(PA.rx[i], PA.ry[i], PA.rz[i]); dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix);
   }
