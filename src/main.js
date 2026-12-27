@@ -57,6 +57,7 @@ const ZS = [-2, -20, -46, -86, -114, -146, -180];  // início de cada fase
 const PISTAS_LIGADAS = true;   // trecho em tela dividida (Papai × Mamãe) entre a fase 2 e a fase 3
 const BONUS_LIGADO = true;     // fase bônus da Sofia (irmã mais velha), depois da memória e antes do bloco final
 const CHAVES_LIGADAS = true;   // três chaves (Papai, Mamãe, Sofia) abrem o ovo dourado, que substitui o último bloco
+const PERSONAGENS_NOVOS = true;      // modelo novo dos três personagens: animação 3D simpática (cabeça maior, olhos grandes, sorriso com dentes, cabelo e roupas de cada um). Desligada: o modelo anterior
 const PERSONAGENS_LIGADOS = true;   // Papai, Mamãe e Sofia com proporção, rosto e animações de gente (desligada: os bonequinhos de antes)
 const ENTARDECER_LIGADO = false;    // céu de entardecer, luz quente, silhueta de cidade e neon (desligada: o céu claro de antes). Vem DESLIGADA: fps da tela dividida abaixo de 40 (ver README)
 // Dados da Sofia (11 anos): gosta de vôlei e música; rabo de cavalo; uniforme de vôlei com joelheiras e fone no pescoço.
@@ -625,8 +626,9 @@ function poseHuman(r, a) {
   } else if (run < 0.5) {                                                         // parado: respira e mexe o peso de um pé para o outro
     sway = Math.sin(T * 0.9 + r.off) * 0.03 * idle; hL += Math.sin(T * 0.9 + r.off) * 0.04 * idle; hR -= Math.sin(T * 0.9 + r.off) * 0.04 * idle;
   }
-  const ext = (h, k) => HUM.coxa * Math.cos(h) + HUM.canela * Math.cos(h + k);
-  r.pelvis.position.y = a.air ? HUM.quadril : Math.max(ext(hL, kL), ext(hR, kR)) + HUM.tornozelo;       // o pé de baixo sempre toca o chão
+  if (r.saia && !a.air && !a.hold) { hL *= 0.62; hR *= 0.62; kL *= 0.62; kR *= 0.62; }           // saia longa: passos mais curtos
+  const D = r.D || HUM, ext = (h, k) => D.coxa * Math.cos(h) + D.canela * Math.cos(h + k);
+  r.pelvis.position.y = a.air ? D.quadril : Math.max(ext(hL, kL), ext(hR, kR)) + D.tornozelo;       // o pé de baixo sempre toca o chão
   r.hipL.rotation.x = hL; r.hipR.rotation.x = hR; r.kneeL.rotation.x = kL; r.kneeR.rotation.x = kR;
   r.ankleL.rotation.x = a.air ? 0.5 : -(hL + kL) * 0.85; r.ankleR.rotation.x = a.air ? 0.5 : -(hR + kR) * 0.85;
   r.shoL.rotation.x = sL; r.shoR.rotation.x = sR; r.shoL.rotation.z = zL; r.shoR.rotation.z = zR; r.elbL.rotation.x = eL; r.elbR.rotation.x = eR;
@@ -635,9 +637,354 @@ function poseHuman(r, a) {
   r.head.rotation.x = -lean * 0.5 + Math.sin(T * 0.8 + r.off) * 0.03 * idle; r.head.rotation.y = -twist * 0.7; r.head.rotation.z = -sway * 0.6;
   const piscou = ((T + r.off) % 3.7) < 0.12;
   r.eyes.scale.y = piscou ? 0.1 : open > 0.9 ? 0.65 : 1;
-  r.brows.position.y = brow * 0.012; r.mouth.scale.y = 1 + open * 2.4; r.mouth.scale.x = 1 + open * 0.15;
+  r.brows.position.y = brow * 0.012; r.mouth.scale.y = 1 + open * (r.novo ? 0.45 : 2.4); r.mouth.scale.x = 1 + open * 0.15;
+  if (r.hairB) r.hairB.rotation.x = 0.04 + run * 0.1 + (a.air ? 0.18 : 0) + Math.sin(a.ph * 2) * 0.03 * run + Math.sin(T * 1.3 + r.off) * 0.012;       // o cabelo comprido balança
   if (r.tail) { r.tail.rotation.x = 0.35 + Math.min(0.7, a.sp * 0.06) + s * 0.18 * run + (a.air ? 0.35 : 0); r.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, a.sp / 3); }       // o rabo de cavalo balança
 }
+
+/* =========================================================
+   PERSONAGENS NOVOS (PERSONAGENS_NOVOS): estilo de animação 3D simpática
+   Cabeça maior (~1/4,5 da altura), olhos grandes com brilho, sorriso aberto com dentes, ombros, braços e mãos contínuos
+   (cápsulas com juntas redondas, mãos com dedos e polegar) e cabelo/barba em casca fina ou em mechas contínuas.
+   Diego (Papai): o mais alto e largo; cabelo preto curto, laterais baixas e topo penteado para cima; barba cheia e aparada ligada ao bigode;
+   polo branca de manga curta, calça cinza, tênis branco. Jéssica (Mamãe): esguia, um pouco mais baixa; cabelo longo repartido ao meio,
+   cachos em mechas contínuas, raiz escura e pontas caramelo; camisa azul-marinho de manga longa, calça bege de cintura alta, sapatilha nude, colar fino.
+   Sofia: bate no peito do Diego; cabelo preto longo, liso, solto, repartido ao meio; uniforme de vôlei na fase dela e, depois dela, blusa de alça
+   com babado e saia longa amarelas e tênis branco (`roupa('esporte'|'festa')`). Mesma rig e mesmos nomes de antes; `poseHuman` anima os dois modelos.
+   ========================================================= */
+const HN_T = 0.075;                                       // altura do tornozelo: o tênis
+const HNP = {
+  papai: { alvo: 1.66, w: 1.2, ar: 1.1, lr: 1.08, perna: 1, cab: 1, jaw: 0.1, pele: '#aa7852', nariz: '#9e6c47', iris: '#2a170c', sobr: '#0f0a08', labio: '#9a4a40' },
+  mamae: { alvo: 1.54, w: 0.9, ar: 0.85, lr: 0.86, perna: 1, cab: 0.97, jaw: 0.24, pele: '#b07c55', nariz: '#a4704b', iris: '#3a2110', sobr: '#2a170b', labio: '#b9524f' },
+  sofia: { alvo: 1.22, w: 0.8, ar: 0.76, lr: 0.76, perna: 0.93, cab: 1, jaw: 0.22, pele: '#c8986e', nariz: '#bc8a62', iris: '#2c190d', sobr: '#150f0c', labio: '#c4625c' }
+};
+const hnE = (sx, sy, sz, x, y, z, rx, ry, rz) => humTf(new THREE.SphereGeometry(1, 9, 7), { sx, sy, sz, x, y, z, rx, ry, rz });       // esfera leve para os detalhes pequenos
+const hnSm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function hnCap(r0, r1, y0, y1, x, z) {                      // cápsula afinada: tubo com esferas nas pontas, as juntas ficam contínuas
+  const c = new THREE.CylinderGeometry(r0, r1, y0 - y1, 12, 1, true); c.translate(x || 0, (y0 + y1) / 2, z || 0);
+  const a = new THREE.SphereGeometry(r0, 12, 8); a.translate(x || 0, y0, z || 0);
+  const b = new THREE.SphereGeometry(r1, 12, 8); b.translate(x || 0, y1, z || 0);
+  return [c, a, b];
+}
+const hnAdd = (P, mat, g) => { (Array.isArray(g) ? g : [g]).forEach(q => P(mat, q)); };
+function hnCol(geo, hex) {                                  // cor por vértice (cabelo)
+  const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); return geo;
+}
+function hnSolo(geo) { if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2)); return geo; }
+const hnDecalCache = {};
+function hnDecal(hex, k, em) {                              // material dos detalhes colados no rosto (boca, dentes, sobrancelhas...)
+  const key = hex + '|' + k + '|' + em;
+  return hnDecalCache[key] || (hnDecalCache[key] = new THREE.MeshLambertMaterial({ color: new THREE.Color(hex), emissive: new THREE.Color(hex).multiplyScalar(em == null ? 0.25 : em), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k }));
+}
+let hnHairMat = null, hnShellMat = null;
+function hnHair(casca) {
+  if (!hnHairMat) {
+    hnHairMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color(0x120d0a) });
+    hnShellMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color(0x120d0a), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  }
+  return casca ? hnShellMat : hnHairMat;
+}
+function hnFace(c) {                                        // cabeça: esfera achatada com o queixo mais fino; F.z(x,y) é a profundidade da face (para colar detalhes)
+  const F = { c: c.cab, rx: 0.185 * c.cab, ry: 0.2 * c.cab, rz: 0.18 * c.cab, jaw: c.jaw };
+  F.kk = dy => dy >= 0 ? 1 : 1 - F.jaw * Math.pow(Math.min(1, -dy), 1.5);
+  F.z = (x, y) => { const dy = y / F.ry, k = F.kk(dy), dx = x / (F.rx * k), q = 1 - dy * dy - dx * dx; return q > 0 ? F.rz * k * Math.sqrt(q) : 0; };
+  return F;
+}
+function hnHeadGeo(F) {
+  const g = new THREE.SphereGeometry(1, 40, 28), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const k = F.kk(p.getY(i)); p.setXYZ(i, p.getX(i) * F.rx * k, p.getY(i) * F.ry, p.getZ(i) * F.rz * k); }
+  g.computeVertexNormals(); return g;
+}
+function hnGrid(F, nu, nv, fn, off, oy) {                   // malha colada na face: fn(u, v) devolve [x, y] (com y subindo com v); coordenadas de cabeça 1,0
+  const c = F.c, pos = [], nor = [], uv = [], idx = [], n = new THREE.Vector3();
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const q = fn(i / nu, j / nv), x = q[0] * c, y = q[1] * c, z = F.z(x, y) + off * c;
+    pos.push(x, y - (oy || 0) * c, z); n.set(x / (F.rx * F.rx), y / (F.ry * F.ry), z / (F.rz * F.rz)).normalize(); nor.push(n.x, n.y, n.z); uv.push(0, 0);
+  }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, d = a + nu + 1, e = d + 1; idx.push(a, b, d, b, e, d); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return g;
+}
+function hnShell(F, mask, thick, colf, skinHex) {                    // casca fina sobre a cabeça: onde mask > 0 a malha sobe `thick` acima da pele (barba e cabelo)
+  const g = new THREE.SphereGeometry(1, 80, 56), p = g.attributes.position, n = p.count, id = g.index.array, c = F.c;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mk = new Float32Array(n), nm = new THREE.Vector3(), cc = new THREE.Color(), skin = new THREE.Color(skinHex || '#8e6243').multiplyScalar(1.3);
+  for (let i = 0; i < n; i++) {
+    const k = F.kk(p.getY(i)), x = p.getX(i) * F.rx * k, y = p.getY(i) * F.ry, z = p.getZ(i) * F.rz * k;
+    nm.set(x / (F.rx * F.rx * k * k), y / (F.ry * F.ry), z / (F.rz * F.rz * k * k)).normalize();
+    const m = mask(x / c, y / c, z / c), t = m > 0.001 ? (thick(x / c, y / c, z / c) * m * c + 0.0012) : 0;
+    mk[i] = m; pos[i * 3] = x + nm.x * t; pos[i * 3 + 1] = y + nm.y * t; pos[i * 3 + 2] = z + nm.z * t;
+    colf(x / c, y / c, z / c, m, cc); if (m < 0.4) cc.lerp(skin, 1 - hnSm(0.02, 0.4, m));       // a borda se mistura com a pele (sem serrilhado)
+    col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b;
+  }
+  const keep = [];
+  for (let t = 0; t < id.length; t += 3) if (mk[id[t]] > 0.02 || mk[id[t + 1]] > 0.02 || mk[id[t + 2]] > 0.02) keep.push(id[t], id[t + 1], id[t + 2]);
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', new THREE.BufferAttribute(pos, 3)); r.setAttribute('color', new THREE.BufferAttribute(col, 3)); hnSolo(r); r.setIndex(keep); r.computeVertexNormals();
+  return r;
+}
+function hnLock(pts, rad, colf, S) {                        // mecha contínua: tubo que afina na ponta, com a cor variando da raiz à ponta
+  const curve = new THREE.CatmullRomCurve3(pts), R = 5, g = new THREE.TubeGeometry(curve, S, rad, R, false), p = g.attributes.position;
+  const col = new Float32Array(p.count * 3), v = new THREE.Vector3(), ctr = new THREE.Vector3(), cc = new THREE.Color();
+  for (let i = 0; i <= S; i++) {
+    const u = i / S, k = 1 - 0.72 * Math.pow(u, 3); curve.getPointAt(u, ctr); colf(u, cc);
+    for (let j = 0; j <= R; j++) { const id = i * (R + 1) + j; v.fromBufferAttribute(p, id).sub(ctr).multiplyScalar(k).add(ctr); p.setXYZ(id, v.x, v.y, v.z); col[id * 3] = cc.r; col[id * 3 + 1] = cc.g; col[id * 3 + 2] = cc.b; }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
+}
+
+function hnTorso(tx, tz, grow) {                          // tronco de uma peça só (do quadril ao pescoço), seção oval: ombros e peito contínuos
+  const pts = [[0.004, -0.07], [0.86, -0.07], [0.93, 0.0], [0.97, 0.1], [0.985, 0.2], [1.0, 0.3], [0.96, 0.375], [0.84, 0.43], [0.58, 0.468], [0.3, 0.49], [0.27, 0.5]];
+  const sp = new THREE.SplineCurve(pts.map(p => new THREE.Vector2(p[0] * tx * grow, p[1]))).getPoints(28).map(p => new THREE.Vector2(Math.max(0.003, p.x), p.y));
+  const g = new THREE.LatheGeometry(sp, 26); g.scale(1, 1, tz / tx); return g;
+}
+
+function buildHumanNovo(kind) {
+  const papai = kind === 'papai', mama = kind === 'mamae', sofia = kind === 'sofia', C = HNP[kind], w = C.w, ar = C.ar, lr = C.lr, c = C.cab;
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const grp = (parent, x, y, z) => { const q = new THREE.Group(); q.position.set(x, y, z); parent.add(q); return q; };
+  const pele = humPele(C.pele), peleN = humPele(C.nariz);
+  const D = { coxa: 0.39 * C.perna, canela: 0.36 * C.perna, tornozelo: HN_T }; D.quadril = D.coxa + D.canela + HN_T;
+  const vars = { esporte: [], festa: [] };
+  const outV = (P, parent, tag, sombra) => { const q = grp(parent, 0, 0, 0); P.out(q, sombra); vars[tag].push(q); return q; };
+  const tx = 0.205 * w, tz = 0.12 + 0.04 * w, sw = 0.19 * w, hw = 0.088 * w;
+  const zc = y => tz * Math.sqrt(Math.max(0.0001, 1 - Math.pow((y - 0.28) / 0.215, 2)));      // profundidade do peito na altura y (para colar botões)
+  const pelvis = grp(body, 0, D.quadril, 0), torso = grp(pelvis, 0, 0, 0);
+
+  // cores das roupas
+  const polo = humMat('#f6f4ee', 0.16), poloSomb = humMat('#e4e1d8', 0.12), cinza = humMat('#6d7078', 0.1), botao = humMat('#9a9a9a', 0.1);
+  const marinho = humMat('#1f3066', 0.12), marinhoCl = humMat('#2d4488', 0.12), bege = humMat('#c9ab7f', 0.12), begeEsc = humMat('#8a6c46', 0.1), ouroM = humMat('#e6bd4a', 0.5);
+  const branco = humMat('#ffffff', 0.16), tenisSola = humMat('#d9d6cd', 0.08), nude = humMat('#c99f82', 0.1);
+  const teal = humMat('#13b5a6', 0.12), tealEsc = humMat('#0d8f84', 0.1), azulEsc = humMat('#1b2a5e', 0.1), amarelo = humMat('#ffd23a', 0.2), amareloEsc = humMat('#e0a400', 0.15), amareloCl = humMat('#ffe27a', 0.2);
+
+  // ---- quadril ----
+  { const P = humParts();
+    if (papai) P(cinza, humTf(new THREE.SphereGeometry(1, 16, 10), { sx: tx * 0.84, sy: 0.1, sz: tz * 0.9, y: -0.05 }));
+    else if (mama) { P(bege, humTf(new THREE.SphereGeometry(1, 16, 10), { sx: tx * 0.85, sy: 0.12, sz: tz * 0.92, y: -0.03 })); P(begeEsc, humTf(new THREE.TorusGeometry(tx * 0.86, 0.008, 6, 22), { sy: 0.88, rx: Math.PI / 2, y: 0.07 })); }
+    else P(pele, humTf(new THREE.SphereGeometry(1, 16, 10), { sx: tx * 0.86, sy: 0.1, sz: tz * 0.92, y: -0.03 }));
+    P.out(pelvis, true);
+    if (sofia) {
+      const E = humParts(); E(azulEsc, humTf(new THREE.SphereGeometry(1, 16, 10), { sx: tx * 0.98, sy: 0.13, sz: tz * 1.02, y: -0.03 })); outV(E, pelvis, 'esporte', true);
+      const S = humParts(), top = 0.12, bot = -(D.quadril - 0.2), h = top - bot;                    // saia longa evasê até perto do tornozelo
+      S(amarelo, humTf(new THREE.CylinderGeometry(tx * 0.9, tx * 1.55, h, 28, 1, false), { sz: 0.88, y: (top + bot) / 2 }));
+      S(amareloEsc, humTf(new THREE.TorusGeometry(tx * 1.55, 0.012, 6, 28), { sy: 0.88, rx: Math.PI / 2, y: bot }));
+      S(amareloEsc, humTf(new THREE.TorusGeometry(tx * 0.92, 0.014, 6, 28), { sy: 0.88, rx: Math.PI / 2, y: top - 0.01 }));
+      for (let k = 0; k < 5; k++) { const y = top - 0.1 - k * 0.13, rr = tx * (0.9 + (top - y) / h * 0.65) * 0.88; S(amareloEsc, hnE(0.011, 0.011, 0.008, 0, y, rr + 0.004)); }
+      outV(S, pelvis, 'festa', true);
+    }
+  }
+
+  // ---- pernas: coxa, joelho, canela, tornozelo e tênis ----
+  const mkLeg = sx => {
+    const hip = grp(pelvis, sx * hw, 0, 0), knee = grp(hip, 0, -D.coxa, 0), ankle = grp(knee, 0, -D.canela, 0);
+    const P = humParts(), Q = humParts(), S = humParts(), roupaL = papai ? cinza : mama ? bege : pele;
+    hnAdd(P, roupaL, hnCap(0.094 * lr, 0.076 * lr, 0, -D.coxa));
+    if (mama) { hnAdd(Q, bege, hnCap(0.078 * lr, 0.062 * lr, 0, -D.canela * 0.86)); hnAdd(Q, pele, hnCap(0.05 * lr, 0.044 * lr, -D.canela * 0.8, -D.canela)); }
+    else if (papai) { hnAdd(Q, cinza, hnCap(0.078 * lr, 0.066 * lr, 0, -D.canela * 0.97)); Q(cinza, humTf(new THREE.CylinderGeometry(0.07 * lr, 0.074 * lr, 0.03, 14), { y: -D.canela * 0.95 })); }
+    else hnAdd(Q, pele, hnCap(0.07 * lr, 0.05 * lr, 0, -D.canela));
+    // sapato
+    if (mama) {
+      S(nude, humTf(new THREE.SphereGeometry(1, 14, 9), { sx: 0.05, sy: 0.034, sz: 0.11, y: -0.04, z: 0.04 })); S(humMat('#a87c60', 0.1), hBox(0.086, 0.012, 0.21, 0, -0.069, 0.04));
+    } else {
+      const sc = papai ? 1.08 : 0.82;
+      S(branco, humTf(new THREE.SphereGeometry(1, 16, 10), { sx: 0.062 * sc, sy: 0.05, sz: 0.118 * sc, y: -0.026, z: 0.05 * sc })); S(tenisSola, humTf(new THREE.SphereGeometry(1, 14, 8), { sx: 0.066 * sc, sy: 0.02, sz: 0.128 * sc, y: -0.062, z: 0.05 * sc }));
+      S(branco, humTf(new THREE.CylinderGeometry(0.06 * sc, 0.062 * sc, 0.07, 14), { y: 0.02 }));
+      S(humMat('#e8e5dc', 0.08), hnE(0.05 * sc, 0.032, 0.05 * sc, 0, -0.022, 0.12 * sc));
+    }
+    P.out(hip, true); Q.out(knee, true); S.out(ankle, true);
+    if (sofia) {
+      const E = humParts(); hnAdd(E, azulEsc, hnCap(0.108 * lr, 0.1 * lr, 0, -0.17)); E(humMat('#ffd23f'), humTf(new THREE.TorusGeometry(0.104 * lr, 0.009, 6, 16), { rx: Math.PI / 2, y: -0.172 })); outV(E, hip, 'esporte', true);
+      const K = humParts(); hnAdd(K, humMat('#1b1b2f'), [humTf(new THREE.CylinderGeometry(0.082 * lr, 0.082 * lr, 0.12, 14, 1, true), { y: 0.0, z: 0.004 })]); outV(K, knee, 'esporte', true);
+    }
+    return { hip, knee, ankle };
+  };
+  const legL = mkLeg(-1), legR = mkLeg(1);
+
+  // ---- tronco ----
+  { const P = humParts();
+    const base = (mat, grow) => P(mat, hnTorso(tx, tz, grow));
+    if (papai) {                                                                  // polo branca de gola e botões
+      base(polo, 1.0);
+      P(polo, humTf(new THREE.TorusGeometry(0.075, 0.012, 7, 20), { rx: Math.PI / 2 + 0.1, y: 0.505, z: 0.0 }));
+      [-1, 1].forEach(s => P(polo, humTf(new THREE.BoxGeometry(0.05, 0.04, 0.01), { rx: 0.55, rz: s * 0.5, x: s * 0.042, y: 0.47, z: 0.1 })));
+      P(pele, hnE(0.032, 0.045, 0.012, 0, 0.475, zc(0.475) - 0.003));
+      P(poloSomb, humTf(new THREE.SphereGeometry(1, 10, 8), { sx: 0.017, sy: 0.1, sz: 0.009, rx: -0.4, y: 0.395, z: zc(0.395) + 0.003 }));
+      [0.45, 0.4, 0.355].forEach(y => P(botao, hnE(0.0085, 0.0085, 0.006, 0, y, zc(y) + 0.006)));
+      P(poloSomb, humTf(new THREE.TorusGeometry(tx * 0.95, 0.012, 6, 22), { sy: 0.9, rx: Math.PI / 2, y: -0.025 }));      // barra da camisa
+    } else if (mama) {                                                            // camisa azul-marinho de manga longa, colada na calça
+      base(marinho, 1.0);
+      P(marinho, humTf(new THREE.TorusGeometry(0.073, 0.011, 7, 20), { rx: Math.PI / 2 + 0.1, y: 0.503, z: 0.0 }));
+      [-1, 1].forEach(s => P(marinhoCl, humTf(new THREE.BoxGeometry(0.055, 0.05, 0.012), { rx: 0.5, rz: s * 0.5, x: s * 0.042, y: 0.462, z: 0.098 })));
+      P(marinhoCl, humTf(new THREE.SphereGeometry(1, 10, 8), { sx: 0.013, sy: 0.14, sz: 0.007, rx: -0.4, y: 0.35, z: zc(0.35) + 0.003 }));
+      [0.42, 0.37, 0.32, 0.27].forEach(y => P(humMat('#c8cfe6', 0.2), hnE(0.007, 0.007, 0.005, 0, y, zc(y) + 0.005)));
+      P(pele, hnE(0.036, 0.055, 0.012, 0, 0.465, zc(0.465) - 0.003));                                                   // abertura da gola
+      P(ouroM, humTf(new THREE.TorusGeometry(0.083, 0.0045, 5, 24), { rx: Math.PI / 2 + 0.55, y: 0.466, z: 0.022 }));    // colar fino
+      P(ouroM, hnE(0.011, 0.011, 0.007, 0, 0.4, zc(0.4) + 0.005));
+    } else {
+      base(pele, 1.0);                                                            // Sofia: a pele aparece entre a blusa e a saia
+    }
+    P(pele, humTf(new THREE.CylinderGeometry(0.056, 0.063, 0.13, 14), { y: 0.5 }));   // pescoço
+    P.out(torso, true);
+    if (sofia) {
+      const E = humParts();                                                       // camisa do time: gola, faixa e número nas costas
+      E(teal, hnTorso(tx, tz, 1.05));
+      E(branco, humTf(new THREE.TorusGeometry(0.09, 0.016, 7, 20), { rx: Math.PI / 2 + 0.1, y: 0.49 })); E(branco, humTf(new THREE.TorusGeometry(tx * 1.03, 0.013, 6, 22), { sy: 0.9, rx: Math.PI / 2, y: 0.03 }));
+      E(humMat('#1b1b2f'), humTf(new THREE.TorusGeometry(0.1, 0.02, 7, 20), { rx: Math.PI / 2 - 0.1, y: 0.47 }));                // fone no pescoço
+      [-1, 1].forEach(s => { E(humMat('#ff5fa2'), humTf(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 14), { rz: Math.PI / 2, x: s * 0.118, y: 0.44, z: 0.02 })); });
+      outV(E, torso, 'esporte', true);
+      const bz = tz * 1.07 * 0.98, Rn = Math.pow(tx * 1.05, 2) / bz + 0.004, an = 0.23 / Rn;           // número da camisa colado na curva das costas
+      const num = new THREE.Mesh(new THREE.CylinderGeometry(Rn, Rn, 0.23, 20, 1, true, Math.PI - an / 2, an), new THREE.MeshBasicMaterial({ map: numeroTex(), transparent: true, fog: false }));
+      num.position.set(0, 0.24, -bz + Rn - 0.004); torso.add(num); vars.esporte.push(num);
+      const F2 = humParts();                                                      // blusa de alça com babado (amarela)
+      F2(amarelo, hnE(tx * 1.04, 0.1, tz * 1.06, 0, 0.375, 0));
+      for (let k = 0; k < 20; k++) { const a = k / 20 * Math.PI * 2; F2(amareloCl, humTf(new THREE.SphereGeometry(1, 8, 6), { sx: 0.05, sy: 0.026, sz: 0.032, ry: a, x: Math.sin(a) * tx * 1.08, y: 0.452, z: Math.cos(a) * tz * 1.1 })); }
+      for (let k = 0; k < 20; k++) { const a = (k + 0.5) / 20 * Math.PI * 2; F2(amarelo, humTf(new THREE.SphereGeometry(1, 8, 6), { sx: 0.05, sy: 0.024, sz: 0.032, ry: a, x: Math.sin(a) * tx * 1.1, y: 0.418, z: Math.cos(a) * tz * 1.12 })); }
+      [-1, 1].forEach(s => { F2(amarelo, humTf(new THREE.BoxGeometry(0.02, 0.01, 0.17), { x: s * 0.1, y: 0.469, z: 0.0, rz: -s * 0.22 })); });
+      outV(F2, torso, 'festa', true);
+    }
+  }
+
+  // ---- braços: ombro redondo, braço contínuo, cotovelo, antebraço e mão com dedos e polegar ----
+  const lu = 0.29, lf = 0.26;
+  const mkArm = sx => {
+    const sho = grp(torso, sx * sw, 0.425, 0), elb = grp(sho, 0, -lu, 0), mao = grp(elb, 0, -lf, 0);
+    const A = humParts(), B = humParts(), M = humParts();
+    const ru0 = 0.068 * ar, ru1 = 0.056 * ar, rf0 = 0.056 * ar, rf1 = 0.043 * ar, ah = ar * 1.1;
+    hnAdd(A, pele, hnCap(ru0, ru1, 0, -lu)); hnAdd(B, pele, hnCap(rf0, rf1, 0, -lf));
+    if (papai) { hnAdd(A, polo, hnCap(ru0 * 1.14, ru0 * 1.2, 0.0, -0.13)); A(poloSomb, humTf(new THREE.CylinderGeometry(ru0 * 1.21, ru0 * 1.21, 0.02, 14), { y: -0.135 })); }
+    if (mama) { hnAdd(A, marinho, hnCap(ru0 * 1.2, ru1 * 1.2, 0, -lu)); hnAdd(B, marinho, hnCap(rf0 * 1.2, rf1 * 1.14, 0, -lf * 0.93)); B(marinhoCl, humTf(new THREE.CylinderGeometry(rf1 * 1.2, rf1 * 1.2, 0.03, 14), { y: -lf * 0.93 })); }
+    // mão: palma, quatro dedos levemente curvados e o polegar
+    M(pele, hnE(0.042 * ah, 0.052 * ah, 0.022 * ah, 0, -0.05 * ah, 0));
+    [-1.5, -0.5, 0.5, 1.5].forEach((k, i) => { const len = [0.044, 0.052, 0.05, 0.04][i] * ah, r = 0.0125 * ah, gs = hnCap(r, r * 0.9, 0, -len, 0, 0); gs.forEach(q => { q.rotateX(-0.28); q.translate(k * 0.0215 * ah, -0.088 * ah, 0.004 * ah); M(pele, q); }); });
+    const th = hnCap(0.0145 * ah, 0.012 * ah, 0, -0.05 * ah); th.forEach(q => { q.rotateX(-0.3); q.rotateZ(-sx * 0.5); q.translate(-sx * 0.038 * ah, -0.036 * ah, 0.012 * ah); M(pele, q); });
+    A.out(sho, true); B.out(elb, true); M.out(mao, true);
+    if (sofia) {
+      const E = humParts(); hnAdd(E, teal, hnCap(ru0 * 1.32, ru0 * 1.34, 0.0, -0.1)); outV(E, sho, 'esporte', true);
+    }
+    return { sho, elb, mao };
+  };
+  const armL = mkArm(-1), armR = mkArm(1);
+
+  // ---- cabeça e rosto ----
+  const F = hnFace(C), head = grp(torso, 0, 0.53 + F.ry, 0), hairB = grp(head, 0, -0.05 * c, -0.12 * c);
+  { const P = humParts(); P(pele, hnHeadGeo(F));
+    [-1, 1].forEach(s => P(pele, hnE(0.027 * c, 0.043 * c, 0.022 * c, s * F.rx * 0.985, -0.005 * c, -0.012 * c)));
+    P(peleN, humTf(new THREE.SphereGeometry(1, 12, 9), { sx: 0.03 * c, sy: 0.026 * c, sz: 0.026 * c, y: -0.03 * c, z: F.z(0, -0.03 * c) + 0.002 * c }));
+    P.out(head, true); }
+  const eyes = grp(head, 0, 0.025 * c, 0);                                          // os olhos piscam escalando este grupo
+  { const P = humParts(), pw = humMat('#fbf7f0', 0.35), ir = humMat(C.iris, 0.2), pu = humMat('#0b0705', 0.1), br = humMat('#ffffff', 1);
+    [-1, 1].forEach(s => {
+      const ex = 0.072 * c, ey = 0.025 * c, zc0 = F.z(ex, ey) - 0.005 * c, yaw = s * 0.3;
+      const E = (mat, sx_, sy_, sz_, ox, oy, oz) => { const q = new THREE.SphereGeometry(1, 12, 9); q.scale(sx_ * c, sy_ * c, sz_ * c); q.translate(ox * c, oy * c, oz * c); q.rotateY(yaw); q.translate(s * ex, 0, zc0); P(mat, q); };
+      E(pw, 0.045, 0.054, 0.03, 0, 0, 0); E(ir, 0.034, 0.043, 0.014, 0.0, -0.003, 0.021); E(pu, 0.019, 0.024, 0.01, 0.0, -0.003, 0.029); E(br, 0.009, 0.009, 0.006, 0.011, 0.016, 0.036);
+      if (!papai) {                                                               // cílios: linha escura acima do olho
+        const t = new THREE.TorusGeometry(0.052 * c, 0.0075 * c, 6, 14, Math.PI * 0.95); t.rotateZ(Math.PI * 0.025); t.scale(1, 1.12, 1); t.translate(0, 0.0, 0.012 * c); t.rotateY(yaw); t.translate(s * ex, 0, zc0); P(pu, t);
+        const f = new THREE.SphereGeometry(1, 8, 6); f.scale(0.013 * c, 0.006 * c, 0.006 * c); f.rotateZ(s * 0.5); f.translate(s * 0.052 * c, 0.028 * c, 0.012 * c); f.rotateY(yaw); f.translate(s * ex, 0, zc0); P(pu, f);
+      }
+    });
+    P.out(eyes, false); }
+  // o olho esquerdo/direito: sobrancelhas (grossas no Diego, finas e arqueadas nelas)
+  const brows = grp(head, 0, 0, 0);
+  { const P = humParts(), t = papai ? 0.026 : mama ? 0.013 : 0.012, mat = hnDecal(C.sobr, 1, 0.2);
+    [-1, 1].forEach(s => P(mat, hnGrid(F, 14, 2, (u, v) => { const x = s * (0.034 + (papai ? 0.082 : 0.07) * u), yc = 0.103 + 0.016 * Math.sin(Math.PI * u * 0.9 + 0.15) - 0.011 * u, th = t * (0.55 + 0.45 * Math.sin(Math.PI * (0.1 + 0.8 * u))); return [x, yc + (v - 0.5) * th]; }, 0.0015)));
+    P.out(brows, false); }
+  // sorriso aberto com dentes e língua (colado na face, acompanha a curvatura)
+  const MT = -0.087, mouth = grp(head, 0, MT * c, 0), mo = papai ? 0.024 : 0;
+  { const P = humParts(), mw = 0.066, dep = 0.054, yU = x => MT + 0.016 * (x / mw) * (x / mw), prof = (u, e) => Math.pow(Math.max(0, 1 - u * u), e);
+    const lab = hnDecal(C.labio, 1, 0.3), inte = hnDecal('#4a1414', 2, 0.15), dent = hnDecal('#fffaf0', 3, 0.5), ling = hnDecal('#d4616c', 3, 0.25);
+    P(lab, hnGrid(F, 22, 4, (u, v) => { const x = (u * 2 - 1) * mw * 1.13, uu = x / (mw * 1.13), top = yU(x) + 0.006, bot = top - ((dep + 0.014) * prof(uu, 0.75) + 0.002); return [x, bot + v * (top - bot)]; }, 0.0012 + mo, MT));
+    P(inte, hnGrid(F, 22, 4, (u, v) => { const x = (u * 2 - 1) * mw, top = yU(x), bot = top - dep * prof(x / mw, 0.75); return [x, bot + v * (top - bot)]; }, 0.0016 + mo, MT));
+    P(dent, hnGrid(F, 20, 2, (u, v) => { const x = (u * 2 - 1) * mw * 0.94, top = yU(x) - 0.0006, bot = top - 0.028 * prof(x / (mw * 0.94), 0.5); return [x, bot + v * (top - bot)]; }, 0.002 + mo, MT));
+    P(ling, hnGrid(F, 14, 3, (u, v) => { const x = (u * 2 - 1) * 0.04, bot = yU(x) - dep * prof(x / mw, 0.75) + 0.001, top = bot + 0.021 * prof(x / 0.04, 0.7); return [x, bot + v * (top - bot)]; }, 0.002 + mo, MT));
+    P.out(mouth, false); }
+  if (!papai) {                                                                      // bochechas coradas
+    const P = humParts(), mat = hnDecal(mama ? '#cf7f66' : '#d48a6a', 1, 0.2);
+    [-1, 1].forEach(s => P(mat, hnGrid(F, 14, 2, (u, v) => [s * 0.108 + 0.032 * v * Math.cos(u * Math.PI * 2), -0.058 + 0.022 * v * Math.sin(u * Math.PI * 2)], 0.001)));
+    P.out(head, false);
+  }
+
+  // ---- cabelo e barba: o que dá a cara de cada um, até de longe ----
+  const rnd = (() => { let q = papai ? 777 : mama ? 4242 : 99; return () => (q = (q * 1664525 + 1013904223) % 4294967296) / 4294967296; })();
+  const info = { novo: true, pele: C.pele, cabelo: papai ? '#0d0a09' : mama ? '#24130a' : '#141010', barba: papai, cachos: 0, luzes: 0, mechas: 0 };
+  let tail = null;
+  const sk = (th, ps, s) => new THREE.Vector3(Math.sin(th) * Math.sin(ps) * F.rx * s, Math.cos(th) * F.ry * s, Math.sin(th) * Math.cos(ps) * F.rz * s);
+  const mecha = (o) => {                                                             // caminho de uma mecha: sobe pelo couro cabeludo, passa pela orelha e cai (com cachos)
+    const pts = [], N = 17, a = 0.4, thE = Math.PI / 2 + o.dth, sn = Math.sin(o.psf), cs = Math.cos(o.psf), eR = new THREE.Vector3(sn, 0, cs), eT = new THREE.Vector3(cs, 0, -sn);
+    for (let j = 0; j <= N; j++) {
+      const u = j / N; let p;
+      if (u <= a) { const q = u / a; p = sk(o.th0 + (thE - o.th0) * Math.pow(q, 1.5), o.ps0 + (o.psf - o.ps0) * Math.pow(q, 0.8), o.s * (0.86 + 0.14 * hnSm(0, 0.35, q))); }
+      else { const v = (u - a) / (1 - a); p = sk(thE, o.psf, o.s); p.y -= o.L * c * v; p.addScaledVector(eR, o.flare * c * v); p.x += (o.dx || 0) * c * v; p.z += (o.dz || 0) * c * v; }
+      const v2 = Math.max(0, (u - a * 0.5) / (1 - a * 0.5)), amp = o.A * c * Math.min(1, v2 * 2.4), ang = o.ph + Math.PI * 2 * o.n * v2;
+      p.addScaledVector(eR, amp * Math.cos(ang)); p.addScaledVector(eT, amp * Math.sin(ang)); p.y += amp * 0.3 * Math.sin(ang * 0.5);
+      pts.push(p);
+    }
+    return pts;
+  };
+  if (papai) {
+    const P = humParts(), hm = hnHair(true), B = humParts(), cabelo = new THREE.Color('#0d0a09'), fade = new THREE.Color('#34302c');
+    // cabelo preto curto: laterais baixas (degradê) e mais volume no topo
+    const hairMask = (x, y, z) => { const az = Math.abs(Math.atan2(x, z)), front = 0.145 - 0.075 * Math.pow(Math.abs(x) / 0.16, 2); let hl = front + (0.045 - front) * hnSm(0.4, 1.0, az); hl += (-0.085 - hl) * hnSm(1.9, 2.7, az); return hnSm(hl - 0.022, hl + 0.022, y); };
+    P(hm, hnShell(F, hairMask, (x, y, z) => 0.007 + 0.052 * hnSm(0.06, 0.17, y) + 0.05 * hnSm(0.1, 0.19, y) * hnSm(-0.02, 0.12, z), (x, y, z, m, cc) => { cc.copy(fade).lerp(cabelo, hnSm(0.03, 0.14, y)); }, C.pele));
+    const hh = hnHair(false), Q = humParts();                                         // topo penteado para cima
+    [[0, 0.222, 0.1, 0.105, 0.042, 0.075, 0.85]]
+      .forEach(([x, y, z, sx, sy, sz, rx], i) => Q(hh, hnCol(humTf(new THREE.SphereGeometry(1, 16, 10), { sx: sx * c, sy: sy * c, sz: sz * c, rx: -rx, x: x * c, y: y * c, z: z * c }), i === 1 ? '#1a1512' : '#0d0a09')));
+    P.out(head, false); Q.out(head, false);
+    // barba cheia aparada: costeletas, bochechas, queixo e bigode ligados, com a boca livre
+    const barbaMask = (x, y, z) => {
+      const ax = Math.abs(x), topL = -0.046 + 0.09 * hnSm(0.085, 0.18, ax);
+      return hnSm(topL + 0.034, topL - 0.034, y) * hnSm(-0.07, 0.0, z);
+    };
+    B(hm, hnShell(F, barbaMask, (x, y, z) => 0.017 + 0.013 * hnSm(-0.12, -0.19, y), (x, y, z, m, cc) => { cc.set('#14100d').lerp(new THREE.Color('#3a2c22'), (1 - hnSm(0.25, 0.9, m)) * 0.8).lerp(new THREE.Color('#2a231e'), hnSm(-0.12, -0.02, y) * 0.4 + 0.15 * Math.sin(x * 70 + y * 50)); }, C.pele));
+    B.out(head, false);
+  } else {
+    const hm = hnHair(true), hh = hnHair(false), P = humParts(), Pb = humParts(), Ph = humParts();
+    const raiz = new THREE.Color(mama ? '#24130a' : '#12100f'), meio = new THREE.Color('#6a3b1a'), ponta = new THREE.Color('#c88b3e'), escalpo = new THREE.Color(mama ? '#7a5236' : '#5a4636');
+    const hairMask = (x, y, z) => { const az = Math.abs(Math.atan2(x, z)), front = (mama ? 0.142 : 0.138) - 0.1 * Math.pow(Math.abs(x) / 0.17, 3); let hl = front + (-0.03 - front) * hnSm(0.55, 1.25, az); hl += (-0.14 - hl) * hnSm(1.9, 2.5, az); return hnSm(hl - 0.012, hl + 0.012, y); };
+    Ph(hm, hnShell(F, hairMask, (x, y, z) => (mama ? 0.03 : 0.024) * (0.55 + 0.45 * hnSm(0, 0.03, Math.abs(x))), (x, y, z, m, cc) => { cc.copy(raiz); if (y > 0.05 && z > -0.04) cc.lerp(escalpo, hnSm(0.012, 0.0, Math.abs(x)) * 0.9); }, C.pele));
+    Ph.out(head, false);
+    const fundo = mama ? ['#3d2111', '#a06a2c'] : ['#0f0d0c', '#171413'];                 // massa por trás das mechas: nenhum vão
+    [[0.205, 0.27, 0.115, 0, -0.27, -0.13, fundo[0]], [0.2, 0.22, 0.09, 0, -0.43, -0.17, fundo[1]]].forEach(([sx, sy, sz, x, y, z, cor]) => Pb(hh, hnCol(humTf(new THREE.SphereGeometry(1, 14, 9), { sx: sx * c, sy: sy * c, sz: sz * c, x: x * c, y: y * c + 0.05 * c, z: z * c + 0.12 * c }), cor)));
+    const cor = (jit) => (u, cc) => {
+      if (mama) { cc.copy(raiz); const t = hnSm(0.3, 0.88, u); cc.lerp(meio, hnSm(0.18, 0.6, u)).lerp(ponta, t * 0.95); cc.multiplyScalar(0.94 + jit * 0.14); }
+      else { cc.copy(raiz).lerp(new THREE.Color('#2b211c'), 0.55 * Math.sin(Math.min(1, u * 1.6) * Math.PI) + jit * 0.2); }
+    };
+    const cr = mama ? { n: 2.6, A: 0.038, rad: 0.026 } : { n: 0, A: 0, rad: 0.04 };
+    const add = (pts, dest, rad, jit) => { const geo = hnLock(pts, rad, cor(jit), mama ? 28 : 20); if (dest === 'b') { geo.translate(0, 0.05 * c, 0.12 * c); Pb(hh, geo); } else P(hh, geo); info.mechas++; if (mama) info.cachos++; if (mama && jit > 0.7) info.luzes++; };
+    [-1, 1].forEach(sg => {
+      for (let k = 0; k < (mama ? 8 : 6); k++) {                                    // mechas da frente: saem da risca, passam pela têmpora e caem à frente e ao lado dos ombros
+        const t = k / ((mama ? 8 : 6) - 1), o = { th0: 0.34 + t * 0.42, ps0: sg * (0.02 + t * 0.3), psf: sg * (1.22 + t * 0.52), dth: 0.04 + t * 0.1, s: 1.07 + 0.003 * k, L: 0.38 + rnd() * 0.16, flare: t * 0.03, dx: -sg * (0.03 + (1 - t) * 0.04), dz: (1 - t) * 0.11, A: cr.A * (0.85 + rnd() * 0.5), n: cr.n * (0.85 + rnd() * 0.3), ph: rnd() * 6 };
+        add(mecha(o), 'h', cr.rad * (0.9 + rnd() * 0.25), rnd());
+      }
+    });
+    for (let k = 0; k < (mama ? 18 : 22); k++) {                                    // mechas de trás: caem pelas costas até abaixo dos ombros
+      const t = k / ((mama ? 18 : 22) - 1), psf = 1.55 + t * (Math.PI * 2 - 3.1), o = { th0: 0.3 + rnd() * 0.5, ps0: psf, psf, dth: 0.1, s: 1.07 + rnd() * 0.02, L: 0.5 + rnd() * 0.08, flare: 0.012, A: cr.A * (0.8 + rnd() * 0.6), n: cr.n * (0.85 + rnd() * 0.3), ph: rnd() * 6 };
+      add(mecha(o), 'b', cr.rad * (0.95 + rnd() * 0.3), rnd());
+    }
+    P.out(head, false); Pb.out(hairB, false);
+    if (mama) { info.cabelo = '#24130a'; info.pontas = '#c88b3e'; }
+  }
+
+  const lab = makeLabel(sofia ? SOFIA.nome : NAMES[mama ? 1 : 0], sofia ? '#e84393' : PCOL[mama ? 1 : 0].css, 1.7, 0.43);
+  // escala o corpo todo para a altura de cada um (a cabeça acompanha)
+  const box0 = new THREE.Box3().setFromObject(body), esc = C.alvo / box0.max.y; body.scale.setScalar(esc);
+  lab.position.y = C.alvo + 0.4; g.add(lab);
+  const r = {
+    g, human: true, novo: true, kind, body, pelvis, torso, head, eyes, brows, mouth, tail, lab, info, hairB: (mama || sofia) ? hairB : null, D,
+    hipL: legL.hip, hipR: legR.hip, kneeL: legL.knee, kneeR: legR.knee, ankleL: legL.ankle, ankleR: legR.ankle,
+    shoL: armL.sho, shoR: armR.sho, elbL: armL.elb, elbR: armR.elb, armL: armL.sho, armR: armR.sho, legL: legL.hip, legR: legR.hip,
+    handL: armL.mao, handR: armR.mao, esc,
+    off: papai ? 0 : mama ? 1.3 : 2.1, dim: { altura: C.alvo, cabeca: 2 * F.ry * esc, curlW: mama ? 0.4 * esc : 0 }, tag: null, saia: false
+  };
+  r.roupa = tag => {                                                                // a Sofia troca de roupa: 'esporte' (fase dela) ou 'festa' (depois dela)
+    if (!sofia || r.tag === tag) return; r.tag = tag; r.saia = tag === 'festa';
+    for (const k in vars) vars[k].forEach(q => { q.visible = k === tag; });
+  };
+  if (sofia) r.roupa('esporte');
+  return r;
+}
+const criaGente = kind => PERSONAGENS_NOVOS ? buildHumanNovo(kind) : buildHuman(kind);
 
 const players = [0, 1].map(i => {
   const p = {
@@ -646,7 +993,7 @@ const players = [0, 1].map(i => {
     safe: { x: i ? 2 : -2, y: 0, z: -2 }, padPrev: -1, anim: 0, face: 0,
     inp: { ax: 0, ay: 0, jump: false, hold: false }
   };
-  const o = PERSONAGENS_LIGADOS ? buildHuman(i ? 'mamae' : 'papai') : buildChar({ ...PCOL[i], name: NAMES[i] }, i === 1);
+  const o = PERSONAGENS_LIGADOS ? criaGente(i ? 'mamae' : 'papai') : buildChar({ ...PCOL[i], name: NAMES[i] }, i === 1);
   scene.add(o.g); p.o = o;
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color(PCOL[i].color), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; scene.add(ring); p.ring = ring;
@@ -2051,7 +2398,7 @@ function sofiaNotas() {
 /* a Sofia: 11 anos, uniforme de vôlei, joelheiras, rabo de cavalo e fone no pescoço */
 function buildSofia() {
   if (PERSONAGENS_LIGADOS) {
-    const rig = buildHuman('sofia'); rig.g.scale.set(0.84, 0.84, 0.84); rig.g.visible = false; scene.add(rig.g);
+    const rig = criaGente('sofia'); if (!PERSONAGENS_NOVOS) rig.g.scale.set(0.84, 0.84, 0.84); rig.g.visible = false; scene.add(rig.g);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.66, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color('#e84393'), transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
     ring.rotation.x = -Math.PI / 2; ring.renderOrder = 5; ring.visible = false; scene.add(ring);
     bonus.char = Object.assign(rig, { ring }); return;
@@ -2275,6 +2622,7 @@ function bonusHint() {
 function bonusFrame(dt) {                                // Sofia, palco, luzes, notas e balões (só desenho; a lógica está em bonusUpdate)
   const c = bonus.char; if (!c) return;
   const s = sof, g = c.g, on = bonus.on, beat = musicBeat(), kick = Math.pow(1 - (beat % 1), 4), vis = on || ovo.sofia;
+  if (c.roupa) c.roupa(on ? 'esporte' : 'festa');                          // uniforme de vôlei só na fase dela; depois, a roupa da festa
   g.visible = vis && !(s.invul > 0 && Math.floor(T * 14) % 2); c.ring.visible = on;
   if (vis) {
     g.position.set(s.x, s.y, s.z);
@@ -2302,7 +2650,7 @@ function bonusFrame(dt) {                                // Sofia, palco, luzes,
       }
       c.tail.rotation.x = 0.3 + Math.min(0.7, sp * 0.06) + sw * 0.18 + (air ? 0.35 : 0); c.tail.rotation.z = Math.sin(T * 7) * 0.08 * Math.min(1, sp / 3);   // o rabo de cavalo balança
     }
-    const st = clamp(s.vy * 0.012, -0.1, 0.12), k = PERSONAGENS_LIGADOS ? 0.84 : 0.92;
+    const st = clamp(s.vy * 0.012, -0.1, 0.12), k = PERSONAGENS_LIGADOS ? (PERSONAGENS_NOVOS ? 1 : 0.84) : 0.92;
     g.scale.set(k * (1 - st * 0.6), k * (1 + st), k * (1 - st * 0.6));
     g.rotation.z = s.wob > 0 ? Math.sin(s.wob * 30) * 0.25 * Math.min(1, s.wob * 3) : 0;                  // balança ao bater num obstáculo
     if (!PERSONAGENS_LIGADOS) g.position.y += air ? 0 : Math.abs(Math.sin(s.anim * 2.6)) * 0.05 * Math.min(1, sp / 4);
@@ -2975,7 +3323,7 @@ if (import.meta.env && import.meta.env.DEV) {
     pistas, lanes, LANE, bonus, BON,            // novidades: pistas em tela dividida e fase bônus (ver PISTAS_LIGADAS e BONUS_LIGADO)
     musica: MUS,                                // trilha gerada da fase da Sofia (estado)
     ovo,                                        // três chaves e ovo dourado (ver CHAVES_LIGADAS)
-    humano: { buildHuman, poseHuman, HUM },     // personagens com cara de gente (ver PERSONAGENS_LIGADOS)
+    humano: { buildHuman: criaGente, buildHumanAntigo: buildHuman, buildHumanNovo, poseHuman, HUM, novos: PERSONAGENS_NOVOS },     // personagens com cara de gente (ver PERSONAGENS_LIGADOS)
     keys,
     update, frame, renderFrame,
     get state()    { return state; },

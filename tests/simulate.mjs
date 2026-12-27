@@ -298,6 +298,7 @@ check(G.cur === 5, 'Papai bate no último N');
 check(G.bonus.pending && !G.bonus.on && !G.bonus.done, 'depois da última letra o bônus fica agendado');
 const osc0 = audio.osc;
 check(ate(() => G.bonus.on, 400), 'o bônus da Sofia começa logo depois da letra');
+check(G.bonus.char.tag === 'esporte' && !G.bonus.char.saia, 'na fase dela a Sofia usa o uniforme de vôlei');
 check(G.musica.on && G.bonus.notes.length >= 30 && G.bonus.got === 0 && els.snotas.textContent === '♪ 0/' + G.bonus.notes.length, 'começa a trilha da Sofia e o contador de notas aparece zerado (♪ 0/' + G.bonus.notes.length + ')');
 const S = G.bonus.s, X0 = G.BON.x0;
 step(2);
@@ -524,16 +525,16 @@ const soChaves = await jogoComChaves({ CHAVES_LIGADAS: false });
 check(soChaves.pistas && soChaves.bonus && !soChaves.ovo && soChaves.cur === 5 && soChaves.final && soChaves.g.ovo.keys.length === 0, 'só CHAVES_LIGADAS desligada: pistas e bônus continuam e o bloco final volta ao cubo');
 check(soPistas.g.bonus.hz.length === 0 && soPistas.g.bonus.char === null && soPistas.g.scene.children.length < G.scene.children.length, 'com BONUS_LIGADO desligada o cenário da Sofia nem é construído');
 
-// personagens com cara de gente (PERSONAGENS_LIGADOS): proporção, rosto, cores, cabelo e as animações
+// personagens com cara de gente (PERSONAGENS_LIGADOS), modelo anterior (PERSONAGENS_NOVOS desligada): proporção, rosto, cores, cabelo e as animações
 {
-  const arq = path.join(cache, 'game-gente.mjs'); await empacotar('development', arq);
+  const arq = path.join(cache, 'game-gente.mjs'); await empacotar('development', arq, { PERSONAGENS_NOVOS: false });
   await import(pathToFileURL(arq).href + '?v=' + (++variante));
   const g = win.__game, passoH = n => { for (let i = 0; i < n; i++) { g.update(dt); g.frame(dt); } };
   els.rehearsal.listeners.click(); key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
   passoH(200);
   const Pp = g.players[0], Mm = g.players[1], rp = Pp.o, rm = Mm.o, rs = g.bonus.char;
   const lum = hex => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
-  check(rp.human && rm.human && rs.human && rp.kind === 'papai' && rm.kind === 'mamae' && rs.kind === 'sofia', 'os três personagens usam a rig de gente (Papai, Mamãe e Sofia)');
+  check(rp.human && rm.human && rs.human && !rp.novo && !rs.novo && rp.kind === 'papai' && rm.kind === 'mamae' && rs.kind === 'sofia', 'PERSONAGENS_NOVOS desligada: os três usam a rig de gente anterior (Papai, Mamãe e Sofia)');
   check([rp, rm, rs].every(r => r.hipL && r.hipR && r.kneeL && r.kneeR && r.ankleL && r.ankleR && r.shoL && r.shoR && r.elbL && r.elbR && r.torso && r.head && r.pelvis), 'braços e pernas articulados: ombro, cotovelo, quadril, joelho e tornozelo, mais tronco e cabeça');
   check([rp, rm, rs].every(r => r.head.children.length >= 5 && r.eyes.children.length >= 1 && r.brows.children.length >= 1 && r.mouth.children.length >= 1), 'rosto com olhos, sobrancelhas, nariz e boca');
   check([rp, rm, rs].every(r => r.dim.cabeca / r.dim.altura < 0.24 && r.dim.altura > 1.3), 'proporção de gente: a cabeça é menos de um quarto da altura (' + [rp, rm, rs].map(r => (r.dim.cabeca / r.dim.altura).toFixed(2)).join(' / ') + '; antes era 0,46)');
@@ -573,6 +574,93 @@ check(soPistas.g.bonus.hz.length === 0 && soPistas.g.bonus.char === null && soPi
   check(piscou && aberto > 200, 'os olhos piscam de vez em quando e ficam abertos o resto do tempo (' + aberto + ' de 300 quadros abertos)');
   check(Math.abs(g.players[0].o.g.scale.y - 1) < 0.2 && Number.isFinite(rp.pelvis.position.y) && Number.isFinite(rs.pelvis.position.y), 'a pose não gera valores inválidos');
 }
+// personagens novos (PERSONAGENS_NOVOS): animação 3D simpática, cabeça maior, rosto com sorriso e dentes, cabelo e roupas de cada um
+{
+  const arq = path.join(cache, 'game-novos.mjs'); await empacotar('development', arq);
+  await import(pathToFileURL(arq).href + '?v=' + (++variante));
+  const g = win.__game, passoN = n => { for (let i = 0; i < n; i++) { g.update(dt); g.frame(dt); } };
+  els.rehearsal.listeners.click(); key('keydown', 'KeyA'); key('keyup', 'KeyA'); key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft');
+  passoN(200);
+  const Pp = g.players[0], rp = Pp.o, rm = g.players[1].o, rs = g.bonus.char, todos = [rp, rm, rs];
+  const lum = hex => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
+  const altura = r => { r.g.updateMatrixWorld(true); return new THREE.Box3().setFromObject(r.body).getSize(new THREE.Vector3()).y; };
+  const visivel = (o, raiz) => { for (let q = o; q && q !== raiz; q = q.parent) if (!q.visible) return false; return true; };       // visível dentro do personagem (a Sofia fica escondida fora da fase dela)
+  const coresVisiveis = r => { const s = new Set(); r.g.traverse(o => { if (o.isMesh && o.material && o.material.color && visivel(o, r.g)) s.add(o.material.color.getHex()); }); return s; };
+  check(g.humano.novos === true && todos.every(r => r.human && r.novo) && rp.kind === 'papai' && rm.kind === 'mamae' && rs.kind === 'sofia', 'PERSONAGENS_NOVOS: os três usam o modelo novo (Diego, Jéssica e Sofia)');
+  check(todos.every(r => r.hipL && r.hipR && r.kneeL && r.kneeR && r.ankleL && r.ankleR && r.shoL && r.shoR && r.elbL && r.elbR && r.handL && r.handR && r.torso && r.head && r.pelvis && r.D && r.armL === r.shoL && r.legL === r.hipL), 'mesma rig de antes (ombro, cotovelo, quadril, joelho, tornozelo, tronco, cabeça) mais as mãos; os nomes que o resto do jogo usa continuam');
+  const alt = todos.map(altura), razao = todos.map((r, i) => r.dim.cabeca / alt[i]);
+  check(razao.every(q => q > 0.205 && q < 0.235), 'cabeça maior: cerca de 1/4,5 da altura (' + razao.map(q => '1/' + (1 / q).toFixed(2)).join(', ') + '; antes era 1/5)');
+  check(alt[0] > alt[1] && alt[1] > alt[2] && alt[1] / alt[0] > 0.88 && alt[1] / alt[0] < 0.97, 'Diego o mais alto e Jéssica um pouco mais baixa (' + alt.map(q => q.toFixed(2)).join(' / ') + ')');
+  check(alt[2] / alt[0] > 0.69 && alt[2] / alt[0] < 0.78, 'a Sofia bate no peito do Diego (' + (alt[2] / alt[0] * 100).toFixed(0) + '% da altura dele)');
+  const larg = r => { r.g.updateMatrixWorld(true); const b = new THREE.Box3(); [r.shoL, r.shoR].forEach(s => b.expandByObject(s)); return b.getSize(new THREE.Vector3()).x; };
+  check(larg(rp) > larg(rm) * 1.15, 'Diego tem o corpo largo e Jéssica é esguia (ombro a ombro ' + larg(rp).toFixed(2) + ' / ' + larg(rm).toFixed(2) + ')');
+  // rosto
+  const mats = grp => { const s = new Set(); grp.traverse(o => { if (o.isMesh) s.add(o.material.color.getHex()); }); return s; };
+  check(todos.every(r => r.eyes.children.length >= 4 && r.brows.children.length >= 1 && r.mouth.children.length >= 4), 'rosto: olhos (com íris, pupila e brilho), sobrancelhas e boca com várias partes');
+  check(todos.every(r => { const s = mats(r.mouth); return s.has(0xfffaf0) && s.size >= 4; }), 'sorriso aberto com dentes nos três (dentes, interior da boca, lábios e língua)');
+  const olho = r => { const b = new THREE.Box3().setFromObject(r.eyes); r.g.updateMatrixWorld(true); const cab = new THREE.Box3().setFromObject(r.head); return (b.getSize(new THREE.Vector3()).x / 2) / cab.getSize(new THREE.Vector3()).x; };
+  check(todos.every(r => olho(r) > 0.22), 'olhos grandes (os dois juntos ocupam mais da metade da largura da cabeça: ' + todos.map(r => (olho(r) * 2).toFixed(2)).join(' / ') + ')');
+  // mãos, braços e ombros contínuos
+  const mesh = o => { let n = 0; o.traverse(q => { if (q.isMesh) n++; }); return n; };
+  check(todos.every(r => mesh(r.handL) >= 1 && r.handL.children.length >= 1), 'mãos modeladas (palma, dedos e polegar), não bolas');
+  const geoPalma = r => { const b = new THREE.Box3(); r.handL.children.forEach(m => { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); }); return b.getSize(new THREE.Vector3()); };
+  check(todos.every(r => { const s = geoPalma(r); return s.y > s.x * 1.2 && s.y > 0.09; }), 'a mão é mais comprida que larga (dedos)');
+  { // ombro redondo e braço presos ao corpo: o ombro fica dentro da silhueta do tronco
+    const ok = r => { r.g.updateMatrixWorld(true); const tr = new THREE.Box3().setFromObject(r.torso), v = new THREE.Vector3(); r.shoL.getWorldPosition(v); const dentro = v.x > tr.min.x - 0.001 && v.x < tr.max.x + 0.001; const bb = new THREE.Box3().setFromObject(r.shoL); return dentro && bb.min.x < tr.min.x + 0.05; };
+    check(todos.every(ok), 'ombros e braços presos ao tronco (o ombro nasce dentro da silhueta do corpo)');
+  }
+  // cabelos e barba
+  const corVertices = (obj, f) => { let n = 0; obj.traverse(o => { if (o.isMesh && o.geometry.attributes.color) { const c = o.geometry.attributes.color; for (let i = 0; i < c.count; i++) { const h = ((c.getX(i) * 255) << 16) | ((c.getY(i) * 255) << 8) | (c.getZ(i) * 255); if (f(h, c.getX(i), c.getY(i), c.getZ(i))) n++; } } }); return n; };
+  const hex = (r, g_, b) => ((r * 255) << 16) | ((g_ * 255) << 8) | (b * 255);
+  check(rp.info.barba === true && !rm.info.barba && !rs.info.barba && corVertices(rp.head, (h, r_, g_, b_) => lum(rp.info.cabelo) < 0.1 && (0.2126 * r_ + 0.7152 * g_ + 0.0722 * b_) < 0.09) > 1500, 'Diego: cabelo preto curto e barba cheia preta (casca de cor por vértice)');
+  check(rp.head.children.some(o => o.isMesh && o.geometry.attributes.color && o.geometry.attributes.position.count > 4000) && rp.head.children.filter(o => o.isMesh && o.geometry.attributes.color).length >= 3, 'Diego: cabelo (com o topo penteado para cima) e barba são malhas próprias na cabeça');
+  { const bx = r => { r.g.updateMatrixWorld(true); return new THREE.Box3().setFromObject(r.head); }; const bp = bx(rp), bm = bx(rm);
+    check(bp.getSize(new THREE.Vector3()).y > bp.getSize(new THREE.Vector3()).x * 1.0 && bp.getSize(new THREE.Vector3()).y / rp.dim.cabeca > 1.12, 'Diego: o topo do cabelo sobe acima da cabeça (volume penteado para cima)'); }
+  check(rm.info.mechas >= 24 && rm.info.cachos >= 24 && rm.hairB && rm.hairB.children.length >= 1, 'Jéssica: cachos em mechas contínuas (' + rm.info.mechas + ' mechas) e uma parte do cabelo que balança');
+  { let escuro = 0, caramelo = 0; rm.g.traverse(o => { if (o.isMesh && o.geometry.attributes.color) { const c = o.geometry.attributes.color; for (let i = 0; i < c.count; i++) { const L = 0.2126 * c.getX(i) + 0.7152 * c.getY(i) + 0.0722 * c.getZ(i); if (L < 0.1) escuro++; if (c.getX(i) > 0.65 && c.getY(i) > 0.4 && c.getY(i) < 0.62 && c.getZ(i) < 0.35) caramelo++; } } });
+    check(escuro > 1000 && caramelo > 200, 'Jéssica: raiz escura e pontas caramelo (' + escuro + ' vértices escuros, ' + caramelo + ' caramelo)'); }
+  { rm.g.updateMatrixWorld(true); const v = new THREE.Vector3(); rm.shoL.getWorldPosition(v); const alt_ = new THREE.Box3().setFromObject(rm.hairB).min.y;
+    check(alt_ < v.y - 0.05, 'Jéssica: o cabelo comprido desce até abaixo dos ombros (' + alt_.toFixed(2) + ' < ' + v.y.toFixed(2) + ')'); }
+  check(!rs.tail && rs.info.mechas >= 20 && rs.hairB && corVertices(rs.hairB, (h, r_, g_, b_) => (0.2126 * r_ + 0.7152 * g_ + 0.0722 * b_) > 0.15) === 0, 'Sofia: cabelo preto longo, liso e solto (sem rabo de cavalo)');
+  { rs.g.updateMatrixWorld(true); const v = new THREE.Vector3(); rs.shoL.getWorldPosition(v); const hb = new THREE.Box3().setFromObject(rs.hairB).min.y; check(hb < v.y - 0.03, 'Sofia: o cabelo solto passa dos ombros'); }
+  // roupas
+  const cor = (...q) => q.map(h => parseInt(h.slice(1), 16));
+  const [CAMISA, CALCAO, BLUSA, SAIA] = cor('#13b5a6', '#1b2a5e', '#ffd23a', '#ffd23a');
+  rs.roupa('esporte');
+  check(rs.tag === 'esporte' && coresVisiveis(rs).has(CAMISA) && coresVisiveis(rs).has(CALCAO) && !coresVisiveis(rs).has(BLUSA), 'Sofia na fase dela: uniforme de vôlei (camisa do time, calção e joelheiras)');
+  rs.roupa('festa');
+  check(rs.tag === 'festa' && rs.saia && !coresVisiveis(rs).has(CAMISA) && !coresVisiveis(rs).has(CALCAO) && coresVisiveis(rs).has(BLUSA), 'Sofia na revelação: blusa de alça com babado e saia longa amarelas, tênis branco');
+  { rs.g.updateMatrixWorld(true); const sb = new THREE.Box3(); rs.pelvis.traverse(o => { if (o.isMesh && o.material.color.getHex() === SAIA && visivel(o, rs.g)) sb.expandByObject(o); }); const base = new THREE.Box3().setFromObject(rs.body).min.y; check(sb.min.y - base < 0.3 && sb.min.y - base > 0.05, 'a saia é longa (a barra fica logo acima do tênis: ' + (sb.min.y - base).toFixed(2) + ' m)'); }
+  rs.roupa('esporte');
+  { const c = coresVisiveis(rm), b = coresVisiveis(rp); check(c.has(parseInt('1f3066', 16)) && c.has(parseInt('c9ab7f', 16)) && c.has(parseInt('e6bd4a', 16)), 'Jéssica: camisa azul-marinho, calça bege, colar fino dourado'); check(b.has(parseInt('f6f4ee', 16)) && b.has(parseInt('6d7078', 16)) && b.has(parseInt('d9d6cd', 16)), 'Diego: polo branca, calça cinza e tênis branco'); }
+  // animações (a mesma poseHuman dos dois modelos)
+  const HT = r => r.D.tornozelo * r.esc, pe = r => { r.g.updateMatrixWorld(true); const v = new THREE.Vector3(); return Math.min(r.ankleL.getWorldPosition(v).y, r.ankleR.getWorldPosition(v.clone()).y) - HT(r) - r.g.position.y; };
+  check(todos.every(r => Math.abs(pe(r)) < 0.03), 'parados, os pés tocam o chão (' + todos.map(r => pe(r).toFixed(3)).join(' / ') + ')');
+  g.keys.add('KeyW'); passoN(26);
+  const a1 = { l: rp.hipL.rotation.x, r: rp.hipR.rotation.x, bl: rp.shoL.rotation.x };
+  check(Math.abs(a1.l) > 0.15 && Math.sign(a1.l) !== Math.sign(a1.r) && Math.sign(a1.bl) !== Math.sign(a1.l) && Math.abs(pe(rp)) < 0.03, 'andar: pernas alternadas, braços ao contrário e o pé de baixo no chão');
+  g.keys.delete('KeyW'); passoN(40);
+  g.keys.add('Space'); passoN(10);
+  check(!Pp.ground && rp.shoL.rotation.x < -2 && rp.shoR.rotation.x < -2 && Math.abs(rp.kneeL.rotation.x) > 0.3, 'pular: no ar os braços sobem e um joelho dobra');
+  g.keys.delete('Space'); passoN(70);
+  g.keys.add('KeyE'); passoN(8);
+  check(Pp.ground && Math.abs(rp.shoL.rotation.x + 1.15) < 0.12 && rp.elbL.rotation.x < -0.7 && rp.kneeL.rotation.x > 0.4 && rp.pelvis.position.y < rp.D.quadril - 0.02, 'segurar ○: agacha e estica os braços firmes à frente');
+  g.keys.delete('KeyE'); passoN(10);
+  g.humano.poseHuman(rm, { ph: 0, sp: 0, air: false, vy: 0, hold: false, cel: true, t: 1.2 });
+  check(rm.shoL.rotation.x < -2.3 && rm.shoR.rotation.x < -2.3 && rm.shoL.rotation.z < -0.2 && rm.shoR.rotation.z > 0.2 && rm.mouth.scale.y > 1.3, 'comemorar: braços para o alto abertos em V e sorriso mais aberto');
+  rs.roupa('festa'); g.humano.poseHuman(rs, { ph: 1.3, sp: 5, air: false, vy: 0, hold: false, cel: false, t: 1 });
+  check(Math.abs(rs.hipL.rotation.x) < 0.55 * 0.62 + 0.02 && Number.isFinite(rs.pelvis.position.y), 'com a saia longa os passos são mais curtos (sem atravessar a saia)'); rs.roupa('esporte');
+  let piscou = false, aberto = 0; for (let i = 0; i < 60 * 5; i++) { passoN(1); if (rp.eyes.scale.y < 0.3) piscou = true; else aberto++; }
+  check(piscou && aberto > 200, 'os olhos piscam de vez em quando e ficam abertos o resto do tempo');
+  check(todos.every(r => Number.isFinite(r.pelvis.position.y) && Number.isFinite(r.hairB ? r.hairB.rotation.x : 0)) && Math.abs(g.players[0].o.g.scale.y - 1) < 0.2, 'a pose não gera valores inválidos');
+  const tri = o => { let n = 0; o.traverse(q => { if (q.isMesh) n += (q.geometry.index ? q.geometry.index.count : q.geometry.attributes.position.count) / 3; }); return n; };
+  check(todos.every(r => tri(r.g) < 40000) && todos.every(r => { let m = 0; r.g.traverse(o => { if (o.isMesh) m++; }); return m < 110; }), 'peso razoável para a tela dividida (' + todos.map(r => Math.round(tri(r.g) / 1000) + ' mil triângulos').join(', ') + ')');
+}
+{ // a Sofia só usa o uniforme na fase dela; depois dela (chaves e revelação) vem a roupa da festa
+  check(G.bonus.char.tag === 'festa' && G.bonus.char.saia, 'depois da fase dela (chaves e revelação) a Sofia aparece com a roupa da festa');
+}
+const semNovos = await jogoComChaves({ PERSONAGENS_NOVOS: false });
+check(semNovos.g.players[0].o.human && !semNovos.g.players[0].o.novo && !semNovos.g.bonus.char.novo && semNovos.g.humano.novos === false && semNovos.cur === 5 && semNovos.final && semNovos.pistas && semNovos.bonus && semNovos.ovo, 'com PERSONAGENS_NOVOS desligada voltam os personagens anteriores e o jogo segue igual (pistas, bônus, ovo)');
 const semGente = await jogoComChaves({ PERSONAGENS_LIGADOS: false });
 check(!semGente.g.players[0].o.human && !!semGente.g.players[0].o.footL && !semGente.g.bonus.char.human && !!semGente.g.bonus.char.legL && semGente.cur === 5 && semGente.ovo, 'com PERSONAGENS_LIGADOS desligada voltam os bonequinhos de antes e o jogo segue igual (pistas, bônus e ovo)');
 const tudoOff4 = await jogoComChaves({ PISTAS_LIGADAS: false, BONUS_LIGADO: false, CHAVES_LIGADAS: false, PERSONAGENS_LIGADOS: false });
